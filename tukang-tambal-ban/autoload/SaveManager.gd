@@ -1,0 +1,330 @@
+extends Node
+
+## SaveManager: Penyimpanan JSON terenkripsi dan atomik ke user://savegame.dat.
+## Menggabungkan spesifikasi GDD §8 dengan pola 4-langkah anti-corrupt (tmp -> verify -> .bak -> rename)
+## serta validasi skema dan migrasi versi.
+
+signal save_load_failed(reason: String)
+signal save_loaded()
+
+const SAVE_VERSION: int = 1
+const DEFAULT_SAVE_PATH: String = "user://savegame.dat"
+const ENCRYPTION_KEY: String = "TKB_K1l4t_G0d0t4_S4v3_K3y_2026!"
+
+const VALID_UPGRADE_IDS: Array[String] = [
+	"wrench_level",
+	"patch_level",
+	"compressor_level",
+	"lounge_level",
+	"tariff_level",
+]
+const VALID_TENTS: Array[String] = [
+	"tent_default",
+	"tent_pecel",
+	"tent_baja",
+	"tent_sultan",
+]
+const VALID_PETS: Array[String] = [
+	"pet_none",
+	"pet_cat_oyen",
+	"pet_rooster",
+]
+const VALID_QUALITY_PRESETS: Array[String] = ["auto", "low", "medium", "high"]
+
+var save_path: String = DEFAULT_SAVE_PATH
+var state: Dictionary = {}
+var has_corrupt_load_error: bool = false
+var last_error_message: String = ""
+
+
+func _ready() -> void:
+	load_or_init()
+
+
+static func create_default_state() -> Dictionary:
+	return {
+		"save_version": SAVE_VERSION,
+		"current_day": 1,
+		"money": 15000,
+		"is_ads_removed": false,
+		"has_sultan_pack": false,
+		"upgrades": {
+			"wrench_level": 1,
+			"patch_level": 1,
+			"compressor_level": 1,
+			"lounge_level": 1,
+			"tariff_level": 1,
+		},
+		"unlocked_cosmetics": ["tent_default", "pet_none"],
+		"equipped_cosmetics": {
+			"tent": "tent_default",
+			"pet": "pet_none",
+		},
+		"settings": {
+			"sfx_enabled": true,
+			"vibration_enabled": true,
+			"reduced_motion": false,
+			"quality_preset": "auto",
+		},
+	}
+
+
+func get_state() -> Dictionary:
+	if state.is_empty():
+		state = create_default_state()
+	return state
+
+
+func load_or_init() -> bool:
+	has_corrupt_load_error = false
+	last_error_message = ""
+
+	var primary_exists: bool = FileAccess.file_exists(save_path)
+	var bak_path: String = save_path + ".bak"
+	var bak_exists: bool = FileAccess.file_exists(bak_path)
+
+	if not primary_exists and not bak_exists:
+		state = create_default_state()
+		save_now()
+		save_loaded.emit()
+		return true
+
+	for candidate_path: String in [save_path, bak_path]:
+		if not FileAccess.file_exists(candidate_path):
+			continue
+		var loaded: Dictionary = _read_and_validate_file(candidate_path)
+		if not loaded.is_empty():
+			state = loaded
+			if candidate_path == bak_path:
+				# Pulihkan file utama dari backup yang masih sehat.
+				save_atomic_to(save_path, state)
+			save_loaded.emit()
+			return true
+
+	# Kedua file ada namun korup/tidak valid -> tampilkan ErrorScreen agar pemain tidak diam-diam kehilangan data.
+	has_corrupt_load_error = true
+	last_error_message = "Data simpanan rusak atau tidak dapat dibaca. Coba muat ulang atau mulai Bengkel Baru."
+	state = create_default_state()
+	save_load_failed.emit(last_error_message)
+	return false
+
+
+func retry_load() -> bool:
+	return load_or_init()
+
+
+func reset_to_new_game() -> bool:
+	has_corrupt_load_error = false
+	last_error_message = ""
+	state = create_default_state()
+	var ok: bool = save_now()
+	if ok:
+		save_loaded.emit()
+	return ok
+
+
+func save_now() -> bool:
+	if has_corrupt_load_error:
+		return false
+	if state.is_empty():
+		state = create_default_state()
+	state["save_version"] = SAVE_VERSION
+	return save_atomic_to(save_path, state)
+
+
+func save_atomic_to(target_path: String, data: Dictionary) -> bool:
+	if _contains_invalid_float(data):
+		last_error_message = "Data simpanan tidak valid (NaN/INF)."
+		push_error("SaveManager: %s" % last_error_message)
+		return false
+
+	var sanitized: Dictionary = _sanitize_and_migrate(data)
+	if sanitized.is_empty() or _contains_invalid_float(sanitized):
+		last_error_message = "Data simpanan tidak valid atau struktur rusak."
+		push_error("SaveManager: %s" % last_error_message)
+		return false
+
+	var json_text: String = JSON.stringify(sanitized, "\t")
+	if json_text.is_empty() or json_text.contains("NaN") or json_text.contains("inf"):
+		last_error_message = "Serialisasi JSON gagal atau mengandung nilai tak hingga."
+		push_error("SaveManager: %s" % last_error_message)
+		return false
+
+	var tmp_path: String = target_path + ".tmp"
+	var f_tmp: FileAccess = FileAccess.open_encrypted_with_pass(tmp_path, FileAccess.WRITE, ENCRYPTION_KEY)
+	if f_tmp == null:
+		last_error_message = "Gagal membuka file sementara (%s)." % error_string(FileAccess.get_open_error())
+		push_error("SaveManager: %s" % last_error_message)
+		return false
+
+	f_tmp.store_string(json_text)
+	f_tmp.flush()
+	f_tmp.close()
+
+	# Langkah 2: Baca balik dan validasi file sementara sebelum dipercaya.
+	var verified: Dictionary = _read_and_validate_file(tmp_path)
+	if verified.is_empty():
+		_remove_file_if_exists(tmp_path)
+		last_error_message = "Verifikasi baca balik file simpanan sementara gagal."
+		push_error("SaveManager: %s" % last_error_message)
+		return false
+
+	# Langkah 3: Pindahkan file utama lama yang valid ke .bak.
+	var bak_path: String = target_path + ".bak"
+	if FileAccess.file_exists(target_path):
+		var primary_check: Dictionary = _read_and_validate_file(target_path)
+		if not primary_check.is_empty():
+			_remove_file_if_exists(bak_path)
+			var bak_err: Error = _rename_path(target_path, bak_path)
+			if bak_err != OK:
+				push_warning("SaveManager: gagal merotasi backup (%s)" % error_string(bak_err))
+		else:
+			_remove_file_if_exists(target_path)
+
+	# Langkah 4: Rename .tmp menjadi file utama.
+	var promote_err: Error = _rename_path(tmp_path, target_path)
+	if promote_err != OK:
+		last_error_message = "Gagal mengganti file simpanan utama (%s)." % error_string(promote_err)
+		push_error("SaveManager: %s" % last_error_message)
+		return false
+
+	return true
+
+
+func load_from_path(target_path: String) -> Dictionary:
+	var bak_path: String = target_path + ".bak"
+	for p: String in [target_path, bak_path]:
+		if FileAccess.file_exists(p):
+			var d: Dictionary = _read_and_validate_file(p)
+			if not d.is_empty():
+				return d
+	return {}
+
+
+func _read_and_validate_file(path: String) -> Dictionary:
+	var f: FileAccess = FileAccess.open_encrypted_with_pass(path, FileAccess.READ, ENCRYPTION_KEY)
+	if f == null:
+		return {}
+	var raw_text: String = f.get_as_text()
+	f.close()
+	if raw_text.is_empty():
+		return {}
+
+	var json := JSON.new()
+	var parse_err: Error = json.parse(raw_text)
+	if parse_err != OK:
+		return {}
+
+	var parsed: Variant = json.get_data()
+	if not (parsed is Dictionary):
+		return {}
+
+	var raw_dict: Dictionary = parsed as Dictionary
+	return _sanitize_and_migrate(raw_dict)
+
+
+func _sanitize_and_migrate(raw: Dictionary) -> Dictionary:
+	if raw.is_empty():
+		return {}
+
+	var version_val: int = 1
+	if raw.has("save_version"):
+		if not (raw["save_version"] is int or raw["save_version"] is float):
+			return {}
+		version_val = int(raw["save_version"])
+	if version_val > SAVE_VERSION or version_val < 1:
+		return {}
+
+	# Cek struktur inti wajib agar file sampah tidak lolos diam-diam.
+	if not raw.has("current_day") or not raw.has("money") or not raw.has("upgrades"):
+		return {}
+	if not (raw["upgrades"] is Dictionary):
+		return {}
+
+	var out: Dictionary = create_default_state()
+	out["save_version"] = SAVE_VERSION
+
+	var day_raw: Variant = raw.get("current_day", 1)
+	if not (day_raw is int or day_raw is float):
+		return {}
+	out["current_day"] = maxi(1, int(day_raw))
+
+	var money_raw: Variant = raw.get("money", 0)
+	if not (money_raw is int or money_raw is float):
+		return {}
+	out["money"] = maxi(0, int(money_raw))
+
+	out["is_ads_removed"] = bool(raw.get("is_ads_removed", false))
+	out["has_sultan_pack"] = bool(raw.get("has_sultan_pack", false))
+
+	var raw_upgrades: Dictionary = raw["upgrades"] as Dictionary
+	var out_upgrades: Dictionary = out["upgrades"] as Dictionary
+	for upg_id: String in VALID_UPGRADE_IDS:
+		var lvl_raw: Variant = raw_upgrades.get(upg_id, 1)
+		if lvl_raw is int or lvl_raw is float:
+			out_upgrades[upg_id] = clampi(int(lvl_raw), 1, 10)
+
+	var unlocked: Array[String] = ["tent_default", "pet_none"]
+	var raw_unlocked: Variant = raw.get("unlocked_cosmetics", [])
+	if raw_unlocked is Array:
+		for item: Variant in (raw_unlocked as Array):
+			var s_item: String = str(item)
+			if (s_item in VALID_TENTS or s_item in VALID_PETS) and not (s_item in unlocked):
+				unlocked.append(s_item)
+	if bool(out["has_sultan_pack"]) and not ("tent_sultan" in unlocked):
+		unlocked.append("tent_sultan")
+	out["unlocked_cosmetics"] = unlocked
+
+	var out_equipped: Dictionary = out["equipped_cosmetics"] as Dictionary
+	var raw_equipped: Variant = raw.get("equipped_cosmetics", {})
+	if raw_equipped is Dictionary:
+		var eq_dict: Dictionary = raw_equipped as Dictionary
+		var tent_id: String = str(eq_dict.get("tent", "tent_default"))
+		if tent_id in VALID_TENTS and tent_id in unlocked:
+			out_equipped["tent"] = tent_id
+		var pet_id: String = str(eq_dict.get("pet", "pet_none"))
+		if pet_id in VALID_PETS and pet_id in unlocked:
+			out_equipped["pet"] = pet_id
+
+	var out_settings: Dictionary = out["settings"] as Dictionary
+	var raw_settings: Variant = raw.get("settings", {})
+	if raw_settings is Dictionary:
+		var st_dict: Dictionary = raw_settings as Dictionary
+		out_settings["sfx_enabled"] = bool(st_dict.get("sfx_enabled", true))
+		out_settings["vibration_enabled"] = bool(st_dict.get("vibration_enabled", true))
+		out_settings["reduced_motion"] = bool(st_dict.get("reduced_motion", false))
+		var preset: String = str(st_dict.get("quality_preset", "auto")).to_lower()
+		if preset in VALID_QUALITY_PRESETS:
+			out_settings["quality_preset"] = preset
+
+	return out
+
+
+func _contains_invalid_float(value: Variant) -> bool:
+	if value is float:
+		var f_val: float = value as float
+		return is_nan(f_val) or is_inf(f_val)
+	if value is Dictionary:
+		var dict_val: Dictionary = value as Dictionary
+		for k: Variant in dict_val.keys():
+			if _contains_invalid_float(dict_val[k]):
+				return true
+	elif value is Array:
+		var arr_val: Array = value as Array
+		for item: Variant in arr_val:
+			if _contains_invalid_float(item):
+				return true
+	return false
+
+
+func _rename_path(src_res_or_user: String, dst_res_or_user: String) -> Error:
+	var src_abs: String = ProjectSettings.globalize_path(src_res_or_user)
+	var dst_abs: String = ProjectSettings.globalize_path(dst_res_or_user)
+	if FileAccess.file_exists(dst_res_or_user):
+		DirAccess.remove_absolute(dst_abs)
+	return DirAccess.rename_absolute(src_abs, dst_abs)
+
+
+func _remove_file_if_exists(path: String) -> void:
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

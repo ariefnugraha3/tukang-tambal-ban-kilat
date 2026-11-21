@@ -1,0 +1,653 @@
+extends Node
+
+## GameManager: State global, tabel konfigurasi GDD (V01-V07, Upgrade Lv 1-10, Kosmetik, IAP),
+## formula kesulitan harian, pause reference-counted, manajemen kualitas mobile (MSAA OFF),
+## dan lifecycle save Android.
+
+signal money_changed(new_amount: int)
+signal reputation_changed(new_reputation: int)
+signal day_started(day_number: int)
+signal day_ended(earned_money: int, vehicles_served: int, is_bankrupt: bool)
+signal upgrade_purchased(upgrade_id: String, new_level: int)
+signal cosmetic_changed(category: String, item_id: String)
+signal settings_changed()
+signal pause_state_changed(is_paused: bool)
+signal quality_settings_applied(scale_3d: float, msaa_mode: Viewport.MSAA)
+signal iap_state_changed()
+
+const MAX_REPUTATION: int = 3
+const MAX_UPGRADE_LEVEL: int = 10
+const BASE_PUMP_MIN_PSI: float = 30.0
+const BASE_PUMP_MAX_PSI: float = 36.0
+const BASE_PUMP_FILL_RATE: float = 28.0
+const MAX_PUMP_PSI: float = 50.0
+
+const VEHICLES_CONFIG: Array[Dictionary] = [
+	{
+		"id": "V01",
+		"name": "Sepeda Onthel",
+		"start_day": 1,
+		"bolts": 0,
+		"bar_speed": 240.0,
+		"base_patience": 18.0,
+		"base_pay": 5000,
+		"spawn_weight": 22,
+		"special": "skip_stage_1",
+	},
+	{
+		"id": "V02",
+		"name": "Motor Matic",
+		"start_day": 1,
+		"bolts": 2,
+		"bar_speed": 300.0,
+		"base_patience": 15.0,
+		"base_pay": 10000,
+		"spawn_weight": 38,
+		"special": "standard",
+	},
+	{
+		"id": "V03",
+		"name": "Motor Ojol",
+		"start_day": 2,
+		"bolts": 2,
+		"bar_speed": 360.0,
+		"base_patience": 10.5,
+		"base_pay": 12000,
+		"spawn_weight": 26,
+		"special": "ojol_tip",
+	},
+	{
+		"id": "V04",
+		"name": "Mobil Keluarga",
+		"start_day": 3,
+		"bolts": 4,
+		"bar_speed": 390.0,
+		"base_patience": 14.0,
+		"base_pay": 22000,
+		"spawn_weight": 20,
+		"special": "standard",
+	},
+	{
+		"id": "V05",
+		"name": "Angkot",
+		"start_day": 5,
+		"bolts": 4,
+		"bar_speed": 440.0,
+		"base_patience": 11.5,
+		"base_pay": 25000,
+		"spawn_weight": 18,
+		"special": "blink_below_30",
+	},
+	{
+		"id": "V06",
+		"name": "Truk Engkel",
+		"start_day": 7,
+		"bolts": 6,
+		"bar_speed": 470.0,
+		"base_patience": 17.5,
+		"base_pay": 40000,
+		"spawn_weight": 14,
+		"special": "narrow_pump_15",
+	},
+	{
+		"id": "V07",
+		"name": "Mobil VIP",
+		"start_day": 10,
+		"bolts": 4,
+		"bar_speed": 540.0,
+		"base_patience": 9.5,
+		"base_pay": 75000,
+		"spawn_weight": 10,
+		"special": "vip_mistake_penalty",
+	},
+]
+
+const UPGRADES_CONFIG: Dictionary = {
+	"wrench_level": {
+		"id": "wrench_level",
+		"name": "Kunci Pas Elektrik",
+		"desc": "Peluang +10%/lv melepas 2 baut sekaligus dalam 1 ketukan.",
+		"base_cost": 15000,
+		"mult": 1.55,
+	},
+	"patch_level": {
+		"id": "patch_level",
+		"name": "Lem Karet Vulkanisir",
+		"desc": "Memperlebar zona hijau & emas Tahap 2 sebesar +5%/lv.",
+		"base_cost": 20000,
+		"mult": 1.60,
+	},
+	"compressor_level": {
+		"id": "compressor_level",
+		"name": "Kompresor Tabung Besar",
+		"desc": "Melebarkan zona aman +0.8 PSI/lv & laju isi angin +5%/lv.",
+		"base_cost": 25000,
+		"mult": 1.60,
+	},
+	"lounge_level": {
+		"id": "lounge_level",
+		"name": "Kursi Tunggu & Es Teh",
+		"desc": "Memperlambat turunnya kesabaran di Slot 2 & 3 sebesar 5%/lv.",
+		"base_cost": 18000,
+		"mult": 1.50,
+	},
+	"tariff_level": {
+		"id": "tariff_level",
+		"name": "Tarif Bengkel Resmi",
+		"desc": "Meningkatkan bayaran dasar seluruh kendaraan +12%/lv.",
+		"base_cost": 30000,
+		"mult": 1.70,
+	},
+}
+
+const COSMETICS_CONFIG: Dictionary = {
+	"tent": [
+		{"id": "tent_default", "name": "Terpal Biru Standar", "price": 0, "desc": "Terpal klasik bengkel pinggir jalan.", "iap_only": false},
+		{"id": "tent_pecel", "name": "Tenda Pecel Lele", "price": 75000, "desc": "Tenda oranye-kuning khas tenda malam.", "iap_only": false},
+		{"id": "tent_baja", "name": "Kanopi Baja Ringan Merah", "price": 250000, "desc": "Kanopi kokoh warna merah berani.", "iap_only": false},
+		{"id": "tent_sultan", "name": "Bengkel Modern Emas-Hitam", "price": 750000, "desc": "Tampilan premium emas-hitam.", "iap_only": false},
+	],
+	"pet": [
+		{"id": "pet_none", "name": "Tidak Ada", "price": 0, "desc": "Fokus kerja sendiri tanpa hewan peliharaan.", "iap_only": false},
+		{"id": "pet_cat_oyen", "name": "Kucing Oren Tidur", "price": 120000, "desc": "Otomatis memberi bonus tip +Rp 1.500 per kendaraan.", "iap_only": false},
+		{"id": "pet_rooster", "name": "Ayam Jago", "price": 300000, "desc": "Menambah +3 detik durasi shift harian.", "iap_only": false},
+	],
+}
+
+const IAP_PRODUCTS: Dictionary = {
+	"remove_ads": {
+		"id": "remove_ads",
+		"name": "Bebas Iklan Paksa",
+		"price_label": "Rp 19.000",
+		"desc": "Menghapus seluruh iklan interstitial antar hari.",
+	},
+	"sultan_pack": {
+		"id": "sultan_pack",
+		"name": "Paket Bengkel Sultan",
+		"price_label": "Rp 39.000",
+		"desc": "Bebas Iklan + Rp 250.000 + Tenda Sultan + +15% zona tambal.",
+	},
+}
+
+var current_reputation: int = MAX_REPUTATION
+var shift_earned_money: int = 0
+var shift_vehicles_served: int = 0
+var is_shift_active: bool = false
+var _pause_reasons: Array[String] = []
+var _last_applied_3d_scale: float = 1.0
+var _last_applied_msaa: Viewport.MSAA = Viewport.MSAA_DISABLED
+
+
+func _ready() -> void:
+	# Android Guide §A.3: Pastikan tombol Back Android tidak langsung menutup game.
+	ProjectSettings.set_setting("application/config/quit_on_go_back", false)
+	get_tree().set_quit_on_go_back(false)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+	if AdsManager != null and not AdsManager.iap_purchased.is_connected(_on_iap_purchased):
+		AdsManager.iap_purchased.connect(_on_iap_purchased)
+
+	apply_runtime_graphics_quality()
+	_sync_audio_and_haptics()
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			push_pause_reason("lifecycle")
+			if SaveManager != null:
+				SaveManager.save_now()
+		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_WM_WINDOW_FOCUS_IN:
+			pop_pause_reason("lifecycle")
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			if SaveManager != null:
+				SaveManager.save_now()
+
+
+# --- Quality & Android GPU Safety ---
+
+static func effective_msaa_3d(preset_msaa: int, force_mobile: bool = false) -> Viewport.MSAA:
+	# WAJIB di baris pertama: kunci MSAA 3D mobile mati untuk mencegah FBO leak GLES3 Android.
+	if force_mobile or OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios"):
+		return Viewport.MSAA_DISABLED
+	match clampi(preset_msaa, 0, 2):
+		1:
+			return Viewport.MSAA_2X
+		2:
+			return Viewport.MSAA_4X
+		_:
+			return Viewport.MSAA_DISABLED
+
+
+static func effective_resolution_scale(user_pct: int, preset_scale: float, is_auto: bool, force_mobile: bool = false) -> float:
+	var s: float = (float(user_pct) / 100.0) * preset_scale
+	if is_auto and (force_mobile or OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios")):
+		s = minf(s, 0.85)
+	return clampf(s, 0.5, 1.0)
+
+
+func apply_runtime_graphics_quality() -> void:
+	var preset: String = get_quality_preset()
+	var is_auto: bool = preset == "auto"
+	var target_scale: float = 1.0
+	var requested_msaa: int = 2
+	var is_mobile_env: bool = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios")
+
+	match preset:
+		"low":
+			target_scale = effective_resolution_scale(100, 0.75, false)
+			requested_msaa = 0
+		"medium":
+			target_scale = effective_resolution_scale(100, 0.85, false)
+			requested_msaa = 0 if is_mobile_env else 1
+		"high":
+			target_scale = 1.0
+			requested_msaa = 2
+		_:
+			# Auto: turunkan resolusi 3D ke <= 0.85 di HP agar 2D UI tetap tajam & 60 FPS stabil.
+			target_scale = effective_resolution_scale(100, 0.85 if is_mobile_env else 1.0, true)
+			requested_msaa = 0 if is_mobile_env else 2
+
+	var msaa_mode: Viewport.MSAA = effective_msaa_3d(requested_msaa)
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.msaa_3d = msaa_mode
+		vp.scaling_3d_scale = target_scale
+	_last_applied_3d_scale = target_scale
+	_last_applied_msaa = msaa_mode
+	quality_settings_applied.emit(target_scale, msaa_mode)
+
+
+func get_last_applied_3d_scale() -> float:
+	return _last_applied_3d_scale
+
+
+func get_last_applied_msaa() -> Viewport.MSAA:
+	return _last_applied_msaa
+
+
+func get_particle_scale_multiplier() -> float:
+	match get_quality_preset():
+		"low":
+			return 0.4
+		"medium":
+			return 0.7
+		"high":
+			return 1.0
+		_:
+			return 0.65 if (OS.has_feature("mobile") or OS.has_feature("android")) else 1.0
+
+
+# --- Pause Reference Counter ---
+
+func push_pause_reason(reason: String) -> void:
+	if reason in _pause_reasons:
+		return
+	_pause_reasons.append(reason)
+	_apply_pause_state()
+
+
+func pop_pause_reason(reason: String) -> void:
+	if not (reason in _pause_reasons):
+		return
+	_pause_reasons.erase(reason)
+	_apply_pause_state()
+
+
+func clear_pause_reasons() -> void:
+	_pause_reasons.clear()
+	_apply_pause_state()
+
+
+func is_game_paused() -> bool:
+	return not _pause_reasons.is_empty()
+
+
+func _apply_pause_state() -> void:
+	var paused_now: bool = not _pause_reasons.is_empty()
+	if get_tree() != null:
+		get_tree().paused = paused_now
+	pause_state_changed.emit(paused_now)
+
+
+# --- State Getters & Setters ---
+
+func _state() -> Dictionary:
+	return SaveManager.get_state()
+
+
+func get_current_day() -> int:
+	return int(_state().get("current_day", 1))
+
+
+func get_money() -> int:
+	return int(_state().get("money", 0))
+
+
+func is_ads_removed() -> bool:
+	return bool(_state().get("is_ads_removed", false))
+
+
+func has_sultan_pack() -> bool:
+	return bool(_state().get("has_sultan_pack", false))
+
+
+func get_upgrade_level(upgrade_id: String) -> int:
+	var upgrades: Dictionary = _state().get("upgrades", {}) as Dictionary
+	return clampi(int(upgrades.get(upgrade_id, 1)), 1, MAX_UPGRADE_LEVEL)
+
+
+func get_equipped_cosmetic(category: String) -> String:
+	var eq: Dictionary = _state().get("equipped_cosmetics", {}) as Dictionary
+	return str(eq.get(category, "tent_default" if category == "tent" else "pet_none"))
+
+
+func is_cosmetic_unlocked(item_id: String) -> bool:
+	var unlocked: Array = _state().get("unlocked_cosmetics", []) as Array
+	return item_id in unlocked
+
+
+func is_sfx_enabled() -> bool:
+	var settings: Dictionary = _state().get("settings", {}) as Dictionary
+	return bool(settings.get("sfx_enabled", true))
+
+
+func is_vibration_enabled() -> bool:
+	var settings: Dictionary = _state().get("settings", {}) as Dictionary
+	return bool(settings.get("vibration_enabled", true))
+
+
+func is_reduced_motion() -> bool:
+	var settings: Dictionary = _state().get("settings", {}) as Dictionary
+	return bool(settings.get("reduced_motion", false))
+
+
+func get_quality_preset() -> String:
+	var settings: Dictionary = _state().get("settings", {}) as Dictionary
+	return str(settings.get("quality_preset", "auto"))
+
+
+func set_setting(key: String, value: Variant) -> void:
+	var st: Dictionary = _state()
+	var settings: Dictionary = st.get("settings", {}) as Dictionary
+	settings[key] = value
+	st["settings"] = settings
+	_sync_audio_and_haptics()
+	if key == "quality_preset":
+		apply_runtime_graphics_quality()
+	SaveManager.save_now()
+	settings_changed.emit()
+
+
+func _sync_audio_and_haptics() -> void:
+	if AudioManager != null:
+		AudioManager.set_sfx_enabled(is_sfx_enabled())
+
+
+func vibrate_ms(duration_ms: int) -> void:
+	if not is_vibration_enabled():
+		return
+	if OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios"):
+		Input.vibrate_handheld(duration_ms)
+
+
+# --- Difficulty & Economy Formulas (GDD §3 & §4) ---
+
+static func get_shift_duration_for_day(day_number: int, has_rooster: bool) -> float:
+	var base: float = minf(90.0, 60.0 + float(maxi(1, day_number) - 1) * 2.0)
+	return base + (3.0 if has_rooster else 0.0)
+
+
+func get_shift_duration() -> float:
+	return get_shift_duration_for_day(get_current_day(), get_equipped_cosmetic("pet") == "pet_rooster")
+
+
+static func get_spawn_interval_for_day(day_number: int) -> float:
+	return maxf(2.2, 5.5 - float(maxi(1, day_number) - 1) * 0.25)
+
+
+func get_spawn_interval() -> float:
+	return get_spawn_interval_for_day(get_current_day())
+
+
+static func get_bar_speed_multiplier_for_day(day_number: int) -> float:
+	return 1.0 + minf(0.85, float(maxi(1, day_number) - 1) * 0.04)
+
+
+func get_bar_speed_multiplier() -> float:
+	return get_bar_speed_multiplier_for_day(get_current_day())
+
+
+static func get_upgrade_cost_for_level(upgrade_id: String, current_level: int) -> int:
+	if not UPGRADES_CONFIG.has(upgrade_id) or current_level >= MAX_UPGRADE_LEVEL:
+		return -1
+	var cfg: Dictionary = UPGRADES_CONFIG[upgrade_id] as Dictionary
+	var base_cost: float = float(cfg["base_cost"])
+	var mult: float = float(cfg["mult"])
+	return int(round(base_cost * pow(mult, float(maxi(1, current_level) - 1))))
+
+
+func get_upgrade_cost(upgrade_id: String) -> int:
+	return get_upgrade_cost_for_level(upgrade_id, get_upgrade_level(upgrade_id))
+
+
+func get_double_bolt_chance() -> float:
+	var lvl: int = get_upgrade_level("wrench_level")
+	return clampf(0.10 * float(lvl - 1), 0.0, 0.90)
+
+
+func get_patch_zone_multiplier() -> float:
+	var lvl: int = get_upgrade_level("patch_level")
+	var bonus: float = 0.05 * float(lvl - 1)
+	if has_sultan_pack():
+		bonus += 0.15
+	return 1.0 + bonus
+
+
+func get_pump_zone_bounds(vehicle_id: String) -> Vector2:
+	var lvl: int = get_upgrade_level("compressor_level")
+	var base_width: float = BASE_PUMP_MAX_PSI - BASE_PUMP_MIN_PSI
+	var extra_width: float = 0.8 * float(lvl - 1)
+	var total_width: float = base_width + extra_width
+	if vehicle_id == "V06":
+		total_width *= 0.85
+	var center: float = (BASE_PUMP_MIN_PSI + BASE_PUMP_MAX_PSI) * 0.5
+	var half_w: float = total_width * 0.5
+	return Vector2(clampf(center - half_w, 5.0, 45.0), clampf(center + half_w, 10.0, MAX_PUMP_PSI - 2.0))
+
+
+func get_pump_fill_rate() -> float:
+	var lvl: int = get_upgrade_level("compressor_level")
+	return BASE_PUMP_FILL_RATE * (1.0 + 0.05 * float(lvl - 1))
+
+
+func get_waiting_patience_rate_multiplier() -> float:
+	var lvl: int = get_upgrade_level("lounge_level")
+	return maxf(0.25, 1.0 - 0.05 * float(lvl - 1))
+
+
+func get_tariff_multiplier() -> float:
+	var lvl: int = get_upgrade_level("tariff_level")
+	return 1.0 + 0.12 * float(lvl - 1)
+
+
+func get_vehicle_config(vehicle_id: String) -> Dictionary:
+	for cfg: Dictionary in VEHICLES_CONFIG:
+		if str(cfg["id"]) == vehicle_id:
+			return cfg
+	return VEHICLES_CONFIG[0]
+
+
+func get_available_vehicles_for_day(day_number: int) -> Array[Dictionary]:
+	var available: Array[Dictionary] = []
+	for cfg: Dictionary in VEHICLES_CONFIG:
+		if int(cfg["start_day"]) <= day_number:
+			available.append(cfg)
+	return available
+
+
+func pick_random_vehicle_for_day(day_number: int, rng: RandomNumberGenerator) -> Dictionary:
+	var pool: Array[Dictionary] = get_available_vehicles_for_day(day_number)
+	var total_weight: int = 0
+	for cfg: Dictionary in pool:
+		total_weight += int(cfg["spawn_weight"])
+	var roll: int = rng.randi_range(1, maxi(1, total_weight))
+	var acc: int = 0
+	for cfg: Dictionary in pool:
+		acc += int(cfg["spawn_weight"])
+		if roll <= acc:
+			return cfg
+	return pool[0]
+
+
+# --- Economy & Shift Actions ---
+
+func add_money(amount: int) -> void:
+	if amount == 0:
+		return
+	var st: Dictionary = _state()
+	var updated: int = maxi(0, int(st.get("money", 0)) + amount)
+	st["money"] = updated
+	money_changed.emit(updated)
+
+
+func start_shift() -> void:
+	current_reputation = MAX_REPUTATION
+	shift_earned_money = 0
+	shift_vehicles_served = 0
+	is_shift_active = true
+	reputation_changed.emit(current_reputation)
+	money_changed.emit(get_money())
+	day_started.emit(get_current_day())
+
+
+func record_vehicle_completed(vehicle_cfg: Dictionary, patch_perfect: bool, patience_ratio: float) -> int:
+	var base_pay: float = float(vehicle_cfg["base_pay"]) * get_tariff_multiplier()
+	var pay_int: int = int(round(base_pay))
+	var tip: int = 0
+	if patch_perfect:
+		tip += int(round(base_pay * 0.25))
+	if str(vehicle_cfg["id"]) == "V03" and patience_ratio > 0.50:
+		tip += 3000
+	if get_equipped_cosmetic("pet") == "pet_cat_oyen":
+		tip += 1500
+	var total: int = pay_int + tip
+	shift_earned_money += total
+	shift_vehicles_served += 1
+	add_money(total)
+	return total
+
+
+func lose_reputation(amount: int = 1) -> int:
+	current_reputation = maxi(0, current_reputation - amount)
+	reputation_changed.emit(current_reputation)
+	return current_reputation
+
+
+func revive_reputation() -> void:
+	current_reputation = mini(MAX_REPUTATION, 2)
+	reputation_changed.emit(current_reputation)
+
+
+func double_shift_earnings() -> int:
+	if shift_earned_money <= 0:
+		return 0
+	var bonus: int = shift_earned_money
+	shift_earned_money += bonus
+	add_money(bonus)
+	SaveManager.save_now()
+	return bonus
+
+
+func finish_shift(is_bankrupt: bool) -> void:
+	is_shift_active = false
+	SaveManager.save_now()
+	day_ended.emit(shift_earned_money, shift_vehicles_served, is_bankrupt)
+
+
+func advance_to_next_day() -> void:
+	var st: Dictionary = _state()
+	st["current_day"] = get_current_day() + 1
+	SaveManager.save_now()
+
+
+func buy_upgrade(upgrade_id: String) -> bool:
+	var current_lvl: int = get_upgrade_level(upgrade_id)
+	if current_lvl >= MAX_UPGRADE_LEVEL:
+		return false
+	var cost: int = get_upgrade_cost(upgrade_id)
+	if cost < 0 or get_money() < cost:
+		return false
+	var st: Dictionary = _state()
+	var upgrades: Dictionary = st.get("upgrades", {}) as Dictionary
+	var new_lvl: int = current_lvl + 1
+	upgrades[upgrade_id] = new_lvl
+	st["upgrades"] = upgrades
+	add_money(-cost)
+	SaveManager.save_now()
+	upgrade_purchased.emit(upgrade_id, new_lvl)
+	return true
+
+
+func buy_or_equip_cosmetic(category: String, item_id: String) -> bool:
+	if not COSMETICS_CONFIG.has(category):
+		return false
+	var item_cfg: Dictionary = {}
+	for entry: Dictionary in (COSMETICS_CONFIG[category] as Array):
+		if str(entry["id"]) == item_id:
+			item_cfg = entry
+			break
+	if item_cfg.is_empty():
+		return false
+
+	var st: Dictionary = _state()
+	var unlocked: Array = st.get("unlocked_cosmetics", []) as Array
+	if not (item_id in unlocked):
+		var price: int = int(item_cfg["price"])
+		if get_money() < price:
+			return false
+		add_money(-price)
+		unlocked.append(item_id)
+		st["unlocked_cosmetics"] = unlocked
+
+	var eq: Dictionary = st.get("equipped_cosmetics", {}) as Dictionary
+	eq[category] = item_id
+	st["equipped_cosmetics"] = eq
+	SaveManager.save_now()
+	cosmetic_changed.emit(category, item_id)
+	return true
+
+
+func _on_iap_purchased(product_id: String) -> void:
+	var st: Dictionary = _state()
+	match product_id:
+		"remove_ads":
+			st["is_ads_removed"] = true
+		"sultan_pack":
+			st["is_ads_removed"] = true
+			st["has_sultan_pack"] = true
+			add_money(250000)
+			var unlocked: Array = st.get("unlocked_cosmetics", []) as Array
+			if not ("tent_sultan" in unlocked):
+				unlocked.append("tent_sultan")
+			st["unlocked_cosmetics"] = unlocked
+			var eq: Dictionary = st.get("equipped_cosmetics", {}) as Dictionary
+			eq["tent"] = "tent_sultan"
+			st["equipped_cosmetics"] = eq
+			cosmetic_changed.emit("tent", "tent_sultan")
+	SaveManager.save_now()
+	iap_state_changed.emit()
+
+
+static func format_rp(amount: int) -> String:
+	var neg: bool = amount < 0
+	var s: String = str(absi(amount))
+	var out: String = ""
+	var count: int = 0
+	for i: int in range(s.length() - 1, -1, -1):
+		out = s[i] + out
+		count += 1
+		if count == 3 and i > 0:
+			out = "." + out
+			count = 0
+	return ("-Rp " if neg else "Rp ") + out

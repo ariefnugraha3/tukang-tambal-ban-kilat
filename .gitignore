@@ -11,6 +11,17 @@ export.cfg
 export_credentials.cfg
 *.tmp
 
+# Android & Build artifacts (never commit secrets or binaries)
+android/
+build/
+tukang-tambal-ban/android/
+tukang-tambal-ban/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.log
+
 # Imported translations (automatically generated from CSV files)
 *.translation
 
@@ -21,5 +32,3 @@ mono_crash.*.json
 
 # Export outputs
 *.exe
-# Uncomment if your project does not version PCK files as runtime dependencies.
-# *.pck
