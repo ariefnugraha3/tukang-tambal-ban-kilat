@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://8ioopd3lx8a2"
-path="res://.godot/imported/Nunito-SemiBold.ttf-7c5fab42d54aed9af41171d2f04321af.fontdata"
+uid="uid://dibjnhctt4s3b"
+path="res://.godot/imported/Chewy-Regular.ttf-7fbe9726b1d56a78461f963c63bec559.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/Nunito-SemiBold.ttf"
-dest_files=["res://.godot/imported/Nunito-SemiBold.ttf-7c5fab42d54aed9af41171d2f04321af.fontdata"]
+source_file="res://assets/fonts/Chewy-Regular.ttf"
+dest_files=["res://.godot/imported/Chewy-Regular.ttf-7fbe9726b1d56a78461f963c63bec559.fontdata"]
 
 [params]
 

@@ -59,11 +59,13 @@ var _s2_gold_half: float = 0.028
 var _s2_press_down_amount: float = 0.0
 var _s2_is_frozen: bool = false
 
-# --- Stage 3 (Pompa Angin & Ban Mengembang 3D) ---
+# --- Stage 3 (Pompa Angin 3D Interaktif & Ban Mengembang 3D) ---
 var _s3_wheel_root: Node3D = null
 var _s3_tire_deform_pivot: Node3D = null
 var _s3_rim_rigid_pivot: Node3D = null
 var _s3_valve_anchor: Node3D = null
+var _s3_pump_root: Node3D = null
+var _s3_pump_handle_pivot: Node3D = null
 var _s3_hose_segs: Array[MeshInstance3D] = []
 var _s3_gauge_needle: Node3D = null
 var _s3_gauge_green_arc: MeshInstance3D = null
@@ -73,6 +75,8 @@ var _s3_ideal_ratio: float = 0.66
 var _s3_is_pumping: bool = false
 var _s3_is_exploded: bool = false
 var _s3_explode_t: float = 0.0
+var _s3_stroke_impulse: float = 0.0
+var _s3_hose_wave_energy: float = 0.0
 
 var _anim_t: float = 0.0
 
@@ -89,56 +93,75 @@ func _ready() -> void:
 func _build_lighting_and_camera() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("EFE2CC")
+	env.background_color = Color("E3D2B7")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Palette.SUN
-	env.ambient_light_energy = 0.72
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.ambient_light_energy = 0.36
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 1.28
 
 	var we := WorldEnvironment.new()
 	we.name = "WorkbenchEnv"
 	we.environment = env
 	add_child(we)
 
+	# Pencahayaan studio bengkel seimbang agar velg alloy & mur krom berkilau tajam tanpa overexposure putih!
 	var key_light := DirectionalLight3D.new()
 	key_light.name = "KeyLight"
-	key_light.light_color = Color("FFF5E0")
-	key_light.light_energy = 1.18
+	key_light.light_color = Color("FFF1D6")
+	key_light.light_energy = 0.92
 	key_light.shadow_enabled = false
-	key_light.rotation_degrees = Vector3(-52.0, 28.0, 0.0)
+	key_light.rotation_degrees = Vector3(-48.0, 38.0, 0.0)
 	add_child(key_light)
 
 	var fill_light := DirectionalLight3D.new()
 	fill_light.name = "FillLight"
-	fill_light.light_color = Color("DCE8F8")
-	fill_light.light_energy = 0.48
+	fill_light.light_color = Color("D4E3F6")
+	fill_light.light_energy = 0.34
 	fill_light.shadow_enabled = false
-	fill_light.rotation_degrees = Vector3(-30.0, -135.0, 0.0)
+	fill_light.rotation_degrees = Vector3(-26.0, -142.0, 0.0)
 	add_child(fill_light)
 
 	camera = Camera3D.new()
 	camera.name = "WorkbenchCamera"
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
-	camera.fov = 33.0
+	camera.keep_aspect = Camera3D.KEEP_WIDTH
+	camera.fov = 49.0
 	camera.near = 0.1
 	camera.far = 10.0
 	camera.current = true
 	add_child(camera)
-	camera.look_at_from_position(Vector3(0.0, 1.32, 1.14), Vector3(0.0, 0.04, -0.02), Vector3.UP)
+	camera.look_at_from_position(Vector3(0.0, 1.38, 1.12), Vector3(0.0, 0.04, 0.14), Vector3.UP)
 
 
 func _build_workbench_table() -> void:
 	var table_mesh := MeshInstance3D.new()
 	table_mesh.name = "WorkbenchTableMesh"
-	table_mesh.mesh = MeshFactory.get_or_build("wb_table_base", func(b: MeshFactory.MeshBuilder) -> void:
-		# Permukaan meja kayu bengkel hangat dengan alur papan kayu
-		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.06, 0.0)), Vector3(2.40, 0.10, 1.60), Color("C8965E"))
-		for p_i: int in 5:
+	table_mesh.mesh = MeshFactory.get_or_build("wb_table_base_v3", func(b: MeshFactory.MeshBuilder) -> void:
+		# Papan meja kayu bengkel hangat penuh sampai tepi bawah layar (7 papan rapat agar bebas celah)
+		var plank_cols: Array[Color] = [
+			Color("C49663"),
+			Color("BA8B59"),
+			Color("C89C6A"),
+			Color("B88855"),
+			Color("C29460"),
+			Color("BC8D5B"),
+			Color("C59866"),
+		]
+		for p_i: int in plank_cols.size():
 			var pz: float = -0.56 + float(p_i) * 0.28
-			b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.008, pz)), Vector3(2.36, 0.006, 0.014), Palette.CARAMEL)
-		# Alas kerja karet gelap di tengah meja
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.06, 0.002, 0.02)), Vector3(1.24, 0.016, 0.88), 0.006, Color("3A322D"))
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.06, 0.008, 0.02)), Vector3(1.16, 0.010, 0.80), 0.004, Color("483E38"))
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.055, pz)), Vector3(2.56, 0.095, 0.272), 0.008, plank_cols[p_i])
+		# Dinding latar kayu bengkel lembut di tepi belakang meja kerja + rak perkakas mini
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.26, -0.74)), Vector3(2.60, 0.72, 0.08), 0.02, Color("D7C2A4"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.06, -0.68)), Vector3(2.56, 0.14, 0.08), 0.018, Palette.CARAMEL)
+		# Properti latar meja kerja: kaleng oli merah, lap kain terakota, & kotak tambal di pojok belakang
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.74, 0.11, -0.55)), 0.055, 0.058, 0.19, Palette.TENT_BAJA_RED, 10)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.74, 0.22, -0.55)), 0.022, 0.026, 0.04, Palette.CHROME_WARM, 8)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.22), Vector3(0.74, 0.028, -0.52)), Vector3(0.24, 0.045, 0.18), 0.015, Palette.TENT_PECEL_ORANGE)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.UP, -0.15), Vector3(0.54, 0.055, -0.55)), Vector3(0.16, 0.10, 0.12), 0.015, Palette.TENT_BLUE)
+		# Alas kerja karet anti-selip berbingkai lembut di tengah meja
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.002, 0.04)), Vector3(1.34, 0.016, 0.96), 0.008, Color("2E2723"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.008, 0.04)), Vector3(1.26, 0.010, 0.88), 0.005, Color("3D342F"))
 	)
 	table_mesh.material_override = Palette.mat_matte()
 	add_child(table_mesh)
@@ -167,6 +190,19 @@ func _build_stage1_rig() -> void:
 	tray_mi.material_override = Palette.mat_metal()
 	_stage1_group.add_child(tray_mi)
 
+	# Bayangan kontak halus di bawah roda & nampan baut pada meja kerja
+	var wheel_shadow := MeshInstance3D.new()
+	wheel_shadow.mesh = MeshFactory.get_shadow_disc(24, 0.48, 0.45)
+	wheel_shadow.material_override = Palette.mat_unshaded_alpha()
+	wheel_shadow.position = Vector3(-0.10, 0.016, 0.03)
+	_stage1_group.add_child(wheel_shadow)
+
+	var tray_shadow := MeshInstance3D.new()
+	tray_shadow.mesh = MeshFactory.get_shadow_disc(16, 0.22, 0.36)
+	tray_shadow.material_override = Palette.mat_unshaded_alpha()
+	tray_shadow.position = Vector3(0.42, 0.015, 0.15)
+	_stage1_group.add_child(tray_shadow)
+
 	# Pivot Roda 3D (sedikit miring menghadap kamera agar kedalaman 3D velg & ban sangat jelas)
 	_s1_wheel_pivot = Node3D.new()
 	_s1_wheel_pivot.name = "WheelPivot3D"
@@ -174,39 +210,44 @@ func _build_stage1_rig() -> void:
 	_s1_wheel_pivot.rotation_degrees = Vector3(14.0, 0.0, 0.0)
 	_stage1_group.add_child(_s1_wheel_pivot)
 
-	var wheel_base := MeshInstance3D.new()
-	wheel_base.name = "WheelAssemblyMesh"
-	wheel_base.mesh = MeshFactory.get_or_build("wb_s1_wheel_assembly", func(b: MeshFactory.MeshBuilder) -> void:
-		# 1. Rongga Gelap Dasar Roda & Cakram Rem Baja Berventilasi + Kaliper Rem Merah
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.045, 0.0)), 0.34, 0.35, 0.016, Color("221D1A"), 24)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.024, 0.0)), 0.255, 0.255, 0.016, Palette.STEEL_GRAY, 20)
-		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.015, 0.0)), 0.16, 0.24, Color("9E958B"))
+	# 1. Bagian Karet Ban & Kaliper Rem (material matte bertekstur karet lembut)
+	var wheel_rubber := MeshInstance3D.new()
+	wheel_rubber.name = "WheelRubberMesh"
+	wheel_rubber.mesh = MeshFactory.get_or_build("wb_s1_wheel_rubber_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.045, 0.0)), 0.34, 0.35, 0.016, Color("1E1916"), 24)
 		# Kaliper rem merah terakota mencengkeram sisi kiri cakram rem
-		b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.35), Vector3(-0.195, -0.006, -0.06)), Vector3(0.085, 0.048, 0.15), 0.014, Palette.UI_CORAL)
-
-		# 2. Ban Karet 3D Berongga (Torus) dengan 20 Balok Tapak Ban Timbul (3D Tire Tread Lugs)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.35), Vector3(-0.195, -0.006, -0.06)), Vector3(0.085, 0.048, 0.15), 0.016, Palette.TENT_BAJA_RED)
+		# Ban Karet 3D Berongga (Torus) dengan 20 Balok Tapak Ban Membulat Halus (tidak tajam/bergerigi!)
 		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.005, 0.0)), 0.285, 0.435, Palette.RUBBER_DARK)
-		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.032, 0.0)), 0.295, 0.395, Palette.RUBBER_HIGHLIGHT)
+		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.035, 0.0)), 0.300, 0.392, Palette.RUBBER_HIGHLIGHT)
 		for lug_i: int in 20:
 			var ang: float = TAU * float(lug_i) / 20.0
 			var lug_xform := Transform3D(Basis(Vector3.UP, -ang), Vector3(cos(ang) * 0.422, 0.008, sin(ang) * 0.422))
-			b.add_box(lug_xform, Vector3(0.048, 0.11, 0.044), Palette.RUBBER_DARK)
+			b.add_rounded_slab(lug_xform, Vector3(0.042, 0.105, 0.052), 0.014, Palette.RUBBER_DARK)
+	)
+	wheel_rubber.material_override = Palette.mat_matte()
+	_s1_wheel_pivot.add_child(wheel_rubber)
 
-		# 3. Bibir Velg Alloy Krom & 5 Palang Velg 3D (terlihat jelas di atas cakram rem!)
-		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.034, 0.0)), 0.265, 0.308, Palette.CHROME_WARM)
+	# 2. Velg Alloy & Cakram Rem Logam Terpisah (material metal berkilau dengan kontras abu-perak jelas!)
+	var wheel_alloy := MeshInstance3D.new()
+	wheel_alloy.name = "WheelAlloyMesh"
+	wheel_alloy.mesh = MeshFactory.get_or_build("wb_s1_wheel_alloy_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.024, 0.0)), 0.258, 0.258, 0.016, Color("8C857D"), 20)
+		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.015, 0.0)), 0.16, 0.24, Color("7A736C"))
+		# Bibir Velg Alloy & 5 Palang Velg 3D dengan kontras gunmetal-perak hangat
+		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, 0.0)), 0.268, 0.306, Color("D2CBBF"))
 		for sp_i: int in 5:
 			var sa: float = TAU * float(sp_i) / 5.0 + 0.32
 			var sp_xform := Transform3D(Basis(Vector3.UP, -sa), Vector3(cos(sa) * 0.195, 0.024, sin(sa) * 0.195))
-			b.add_rounded_slab(sp_xform, Vector3(0.185, 0.032, 0.056), 0.010, Palette.CHROME_WARM)
-
-		# 4. Hub Tengah Tempat Baut & Tutup As Roda
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.020, 0.0)), 0.172, 0.184, 0.038, Palette.CHROME_WARM, 18)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.026, 0.0)), 0.155, 0.158, 0.032, Palette.STEEL_GRAY, 18)
+			b.add_rounded_slab(sp_xform, Vector3(0.185, 0.034, 0.056), 0.012, Color("BCB4A8"))
+		# Hub Tengah Tempat Baut & Tutup As Roda Emas
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.020, 0.0)), 0.172, 0.184, 0.038, Color("A8A095"), 18)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.026, 0.0)), 0.155, 0.158, 0.032, Color("8D857C"), 18)
 		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.046, 0.0)), 0.054, 0.060, 0.030, Palette.DARK_BROWN, 14)
 		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.060, 0.0)), 0.036, 0.038, 0.014, Palette.ACCENT_GOLD, 14)
 	)
-	wheel_base.material_override = Palette.mat_matte()
-	_s1_wheel_pivot.add_child(wheel_base)
+	wheel_alloy.material_override = Palette.mat_metal()
+	_s1_wheel_pivot.add_child(wheel_alloy)
 
 	# Mesh Drat Baut Baja, Mur Segi Enam Emas (Target), Krom (Idle), dan Merah (Error)
 	var stud_mesh: ArrayMesh = MeshFactory.get_or_build("wb_s1_stud", func(b: MeshFactory.MeshBuilder) -> void:
@@ -387,6 +428,22 @@ func _build_stage2_rig() -> void:
 	_s2_tire_root.name = "PuncturedTireRoot3D"
 	_stage2_group.add_child(_s2_tire_root)
 
+	# Bayangan kontak halus di bawah landasan pres ban Stage 2
+	var s2_shadow := MeshInstance3D.new()
+	s2_shadow.mesh = MeshFactory.get_shadow_disc(20, 0.52, 0.40)
+	s2_shadow.material_override = Palette.mat_unshaded_alpha()
+	s2_shadow.position = Vector3(0.0, 0.015, 0.03)
+	s2_shadow.scale = Vector3(1.15, 1.0, 0.55)
+	_s2_tire_root.add_child(s2_shadow)
+
+	# Genangan air sabun bening di sekitar lubang paku bocor agar gelembung udara tampak nyata!
+	var soap_ring := MeshInstance3D.new()
+	soap_ring.mesh = MeshFactory.get_glow_disc(16, 0.085, Color("BCE8F5"), 0.52)
+	soap_ring.material_override = Palette.mat_unshaded_alpha()
+	soap_ring.position = Vector3(0.0, 0.172, 0.04)
+	soap_ring.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_s2_tire_root.add_child(soap_ring)
+
 	# Landasan Besi & Penampang Ban Karet 3D dengan Lubang Paku Bocor
 	var tire_section := MeshInstance3D.new()
 	tire_section.name = "TireSectionMesh3D"
@@ -521,7 +578,20 @@ func _build_stage3_rig() -> void:
 	_stage3_group.name = "Stage3Group3D"
 	add_child(_stage3_group)
 
-	# 1. Roda Berdiri di Sisi Kiri Meja Kerja (x = -0.25)
+	# 1. Roda Berdiri di Sisi Kiri Meja Kerja (x = -0.25) + bayangan kontak roda & manometer
+	var s3_wheel_shadow := MeshInstance3D.new()
+	s3_wheel_shadow.mesh = MeshFactory.get_shadow_disc(20, 0.28, 0.44)
+	s3_wheel_shadow.material_override = Palette.mat_unshaded_alpha()
+	s3_wheel_shadow.position = Vector3(-0.25, 0.015, 0.04)
+	s3_wheel_shadow.scale = Vector3(1.15, 1.0, 0.65)
+	_stage3_group.add_child(s3_wheel_shadow)
+
+	var s3_gauge_shadow := MeshInstance3D.new()
+	s3_gauge_shadow.mesh = MeshFactory.get_shadow_disc(16, 0.28, 0.40)
+	s3_gauge_shadow.material_override = Palette.mat_unshaded_alpha()
+	s3_gauge_shadow.position = Vector3(0.30, 0.015, 0.06)
+	_stage3_group.add_child(s3_gauge_shadow)
+
 	_s3_wheel_root = Node3D.new()
 	_s3_wheel_root.name = "StandingWheelRoot3D"
 	_s3_wheel_root.position = Vector3(-0.25, 0.01, 0.04)
@@ -535,14 +605,15 @@ func _build_stage3_rig() -> void:
 
 	var tire_only := MeshInstance3D.new()
 	tire_only.name = "DeformableTireMesh3D"
-	tire_only.mesh = MeshFactory.get_or_build("wb_s3_deform_tire", func(b: MeshFactory.MeshBuilder) -> void:
+	tire_only.mesh = MeshFactory.get_or_build("wb_s3_deform_tire_v2", func(b: MeshFactory.MeshBuilder) -> void:
 		var rot_x := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.25, 0.0))
 		b.add_torus(rot_x, 0.135, 0.255, Palette.RUBBER_DARK)
+		b.add_torus(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.25, 0.022)), 0.148, 0.228, Palette.RUBBER_HIGHLIGHT)
 		for lug_i: int in 18:
 			var ang: float = TAU * float(lug_i) / 18.0
-			var p := Vector3(cos(ang) * 0.245, 0.25 + sin(ang) * 0.245, 0.0)
+			var p := Vector3(cos(ang) * 0.246, 0.25 + sin(ang) * 0.246, 0.0)
 			var lug_xf := Transform3D(Basis(Vector3.BACK, ang), p)
-			b.add_box(lug_xf, Vector3(0.028, 0.026, 0.11), Palette.RUBBER_HIGHLIGHT)
+			b.add_rounded_slab(lug_xf, Vector3(0.024, 0.032, 0.105), 0.008, Palette.RUBBER_DARK)
 	)
 	tire_only.material_override = Palette.mat_matte()
 	_s3_tire_deform_pivot.add_child(tire_only)
@@ -555,14 +626,14 @@ func _build_stage3_rig() -> void:
 
 	var rim_only := MeshInstance3D.new()
 	rim_only.name = "RigidRimMesh3D"
-	rim_only.mesh = MeshFactory.get_or_build("wb_s3_rigid_rim", func(b: MeshFactory.MeshBuilder) -> void:
+	rim_only.mesh = MeshFactory.get_or_build("wb_s3_rigid_rim_v2", func(b: MeshFactory.MeshBuilder) -> void:
 		var rot_x := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
-		b.add_cylinder(rot_x, 0.150, 0.150, 0.10, Palette.CHROME_WARM, 16)
-		b.add_cylinder(rot_x, 0.125, 0.125, 0.106, Palette.STEEL_GRAY, 14)
+		b.add_cylinder(rot_x, 0.150, 0.150, 0.10, Color("CFC7BA"), 16)
+		b.add_cylinder(rot_x, 0.126, 0.126, 0.106, Color("8C857C"), 14)
 		for sp_i: int in 5:
 			var sa: float = TAU * float(sp_i) / 5.0
 			var sp_xf := Transform3D(Basis(Vector3.BACK, sa), Vector3(cos(sa) * 0.07, sin(sa) * 0.07, 0.052))
-			b.add_box(sp_xf, Vector3(0.024, 0.11, 0.016), Palette.CHROME_WARM)
+			b.add_rounded_slab(sp_xf, Vector3(0.024, 0.11, 0.018), 0.005, Color("C2BAAF"))
 		b.add_cylinder(rot_x, 0.042, 0.042, 0.118, Palette.DARK_BROWN, 10)
 		b.add_cylinder(rot_x, 0.024, 0.024, 0.124, Palette.ACCENT_GOLD, 10)
 		# Pentil ban kuningan + kepala pengunci selang angin di sisi kanan velg
@@ -588,38 +659,83 @@ func _build_stage3_rig() -> void:
 		_stage3_group.add_child(hs)
 		_s3_hose_segs.append(hs)
 
-	# 3. Tiang Manometer Analog Kompresor 3D di Sisi Kanan (x = +0.29)
+	# 3. Pompa Angin Berdiri 3D Interaktif + Manometer Analog 3D di Sisi Kanan (x = +0.32)
+	_s3_pump_root = Node3D.new()
+	_s3_pump_root.name = "AirPumpTower3D"
+	_s3_pump_root.position = Vector3(0.32, 0.01, 0.04)
+	_s3_pump_root.rotation_degrees = Vector3(0.0, -14.0, 0.0)
+	_stage3_group.add_child(_s3_pump_root)
+
+	# Badan Tabung Pompa Angin + Pedal Pijakan Besi
+	var pump_body := MeshInstance3D.new()
+	pump_body.name = "AirPumpBarrelMesh3D"
+	pump_body.mesh = MeshFactory.get_or_build("wb_s3_air_pump_barrel_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		# Pijakan pedal kiri-kanan & pelat dasar baja berat
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.022, 0.0)), Vector3(0.32, 0.040, 0.18), 0.014, Palette.DARK_BROWN)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.12, 0.042, 0.0)), Vector3(0.08, 0.014, 0.13), 0.005, Palette.STEEL_GRAY)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.12, 0.042, 0.0)), Vector3(0.08, 0.014, 0.13), 0.005, Palette.STEEL_GRAY)
+		# Silinder tabung pompa merah-terakota berkilau + cincin kuningan atas-bawah
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.055, 0.0)), 0.082, 0.086, 0.036, Palette.ACCENT_GOLD, 14)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.225, 0.0)), 0.068, 0.072, 0.32, Palette.TENT_BAJA_RED, 16)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.388, 0.0)), 0.078, 0.078, 0.032, Palette.ACCENT_GOLD, 14)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.410, 0.0)), 0.042, 0.048, 0.028, Palette.DARK_BROWN, 12)
+		# Sambungan kuningan keluar selang angin di sisi kiri bawah tabung
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-0.085, 0.075, 0.04)), 0.022, 0.022, 0.06, Palette.ACCENT_GOLD, 8)
+	)
+	pump_body.material_override = Palette.mat_matte()
+	_s3_pump_root.add_child(pump_body)
+
+	# Gagang T Pompa & Batang Piston Krom 3D yang Tertekan Turun Setiap Kali Diketuk!
+	_s3_pump_handle_pivot = Node3D.new()
+	_s3_pump_handle_pivot.name = "PumpHandlePivot3D"
+	_s3_pump_handle_pivot.position = Vector3(0.0, 0.56, 0.0)
+	_s3_pump_root.add_child(_s3_pump_handle_pivot)
+
+	var piston_rod := MeshInstance3D.new()
+	piston_rod.mesh = MeshFactory.get_or_build("wb_s3_piston_rod_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.10, 0.0)), 0.018, 0.018, 0.24, Palette.CHROME_WARM, 10)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, 0.0)), Vector3(0.034, 0.032, 0.034), Palette.DARK_BROWN)
+	)
+	piston_rod.material_override = Palette.mat_metal()
+	_s3_pump_handle_pivot.add_child(piston_rod)
+
+	var t_handle := MeshInstance3D.new()
+	t_handle.mesh = MeshFactory.get_or_build("wb_s3_t_handle_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		# Palang gagang T kuning keemasan tebal + genggaman karet gelap di kiri & kanan agar mengundang untuk diketuk!
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.028, 0.0)), 0.028, 0.028, 0.28, Palette.ACCENT_GOLD, 12)
+		b.add_capsule(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-0.115, 0.028, 0.0)), 0.033, 0.11, Palette.DARK_BROWN)
+		b.add_capsule(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.115, 0.028, 0.0)), 0.033, 0.11, Palette.DARK_BROWN)
+	)
+	t_handle.material_override = Palette.mat_matte()
+	_s3_pump_handle_pivot.add_child(t_handle)
+
+	# Manometer Analog PSI 3D terpasang manis di depan-kiri pompa menghadap jelas ke kamera
 	var gauge_root := Node3D.new()
-	gauge_root.name = "ManometerTower3D"
-	gauge_root.position = Vector3(0.28, 0.01, -0.02)
-	gauge_root.rotation_degrees = Vector3(-18.0, -14.0, 0.0)
-	_stage3_group.add_child(gauge_root)
+	gauge_root.name = "ManometerDial3D"
+	gauge_root.position = Vector3(-0.155, 0.04, 0.16)
+	gauge_root.rotation_degrees = Vector3(-26.0, 6.0, 0.0)
+	_s3_pump_root.add_child(gauge_root)
 
 	var gauge_body := MeshInstance3D.new()
-	gauge_body.mesh = MeshFactory.get_or_build("wb_s3_gauge_tower", func(b: MeshFactory.MeshBuilder) -> void:
-		# Tabung manifold kompresor oranye di bawah + tiang kuningan
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.045, 0.0)), Vector3(0.26, 0.09, 0.20), 0.025, Palette.GOLD_CRUST)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.12, 0.0)), 0.032, 0.038, 0.10, Palette.DARK_BROWN, 10)
-		# Rumah Manometer Bulat Berbingkai Kuningan
-		var dial_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.28, 0.0))
-		b.add_cylinder(dial_xf, 0.165, 0.165, 0.055, Palette.DARK_BROWN, 20)
-		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.28, 0.008)), 0.152, 0.152, 0.050, Palette.ACCENT_GOLD, 20)
-		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.28, 0.018)), 0.132, 0.132, 0.040, Palette.FLOUR_WHITE, 20)
-
-		# Penanda skala 0..50 PSI & Zona Merah Bahaya di kanan dial
+	gauge_body.mesh = MeshFactory.get_or_build("wb_s3_gauge_tower_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.06, 0.0)), 0.026, 0.032, 0.12, Palette.DARK_BROWN, 10)
+		var dial_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.20, 0.0))
+		b.add_cylinder(dial_xf, 0.148, 0.148, 0.048, Palette.DARK_BROWN, 20)
+		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.20, 0.008)), 0.136, 0.136, 0.044, Palette.ACCENT_GOLD, 20)
+		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.20, 0.018)), 0.118, 0.118, 0.036, Palette.FLOUR_WHITE, 20)
 		for t_i: int in 7:
 			var ang: float = PI * 1.25 - (float(t_i) / 6.0) * PI * 1.5
-			var tp := Vector3(cos(ang) * 0.105, 0.28 + sin(ang) * 0.105, 0.040)
+			var tp := Vector3(cos(ang) * 0.092, 0.20 + sin(ang) * 0.092, 0.038)
 			var col: Color = Palette.UI_CORAL if t_i >= 5 else Palette.DARK_BROWN
-			b.add_box(Transform3D(Basis(Vector3.BACK, ang), tp), Vector3(0.022, 0.010, 0.008), col)
+			b.add_box(Transform3D(Basis(Vector3.BACK, ang), tp), Vector3(0.020, 0.010, 0.008), col)
 	)
 	gauge_body.material_override = Palette.mat_matte()
 	gauge_root.add_child(gauge_body)
 
 	# Penanda Busur Zona Hijau Ideal 3D pada Manometer
 	_s3_gauge_green_arc = MeshInstance3D.new()
-	_s3_gauge_green_arc.mesh = MeshFactory.get_or_build("wb_s3_green_marker", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(0.036, 0.055, 0.010), 0.004, Palette.UI_EMERALD)
+	_s3_gauge_green_arc.mesh = MeshFactory.get_or_build("wb_s3_green_marker_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(0.036, 0.062, 0.010), 0.004, Palette.UI_EMERALD)
 	)
 	_s3_gauge_green_arc.material_override = Palette.mat_matte()
 	gauge_root.add_child(_s3_gauge_green_arc)
@@ -627,13 +743,13 @@ func _build_stage3_rig() -> void:
 	# Jarum Penunjuk Manometer 3D yang Berputar Real-Time
 	_s3_gauge_needle = Node3D.new()
 	_s3_gauge_needle.name = "GaugeNeedlePivot3D"
-	_s3_gauge_needle.position = Vector3(0.0, 0.28, 0.044)
+	_s3_gauge_needle.position = Vector3(0.0, 0.20, 0.042)
 	gauge_root.add_child(_s3_gauge_needle)
 
 	var needle_mi := MeshInstance3D.new()
-	needle_mi.mesh = MeshFactory.get_or_build("wb_s3_needle_mesh", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO), 0.020, 0.020, 0.016, Palette.DARK_BROWN, 10)
-		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.048, 0.0, 0.0)), Vector3(0.095, 0.012, 0.008), Palette.UI_CORAL)
+	needle_mi.mesh = MeshFactory.get_or_build("wb_s3_needle_mesh_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO), 0.018, 0.018, 0.016, Palette.DARK_BROWN, 10)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.042, 0.0, 0.0)), Vector3(0.084, 0.012, 0.008), Palette.UI_CORAL)
 	)
 	needle_mi.material_override = Palette.mat_matte()
 	_s3_gauge_needle.add_child(needle_mi)
@@ -659,14 +775,27 @@ func setup_stage3(ideal_ratio: float) -> void:
 	_s3_is_pumping = false
 	_s3_is_exploded = false
 	_s3_explode_t = 0.0
+	_s3_stroke_impulse = 0.0
+	_s3_hose_wave_energy = 0.0
 
-	# Posisikan penanda hijau 3D pada sudut ideal manometer
+	# Posisikan penanda hijau 3D pada sudut ideal manometer (pusat dial y = 0.20)
 	var ideal_ang: float = PI * 1.25 - _s3_ideal_ratio * PI * 1.5
-	_s3_gauge_green_arc.position = Vector3(cos(ideal_ang) * 0.098, 0.28 + sin(ideal_ang) * 0.098, 0.039)
+	_s3_gauge_green_arc.position = Vector3(cos(ideal_ang) * 0.088, 0.20 + sin(ideal_ang) * 0.088, 0.037)
 	_s3_gauge_green_arc.rotation = Vector3(0.0, 0.0, ideal_ang)
 
 	for sm: MeshInstance3D in _s3_smoke_puffs:
 		sm.visible = false
+
+
+func trigger_stage3_pump_stroke() -> void:
+	_s3_stroke_impulse = 1.0
+	_s3_hose_wave_energy = 1.0
+
+
+func get_stage3_pump_screen_pos() -> Vector2:
+	if camera == null or _s3_pump_root == null:
+		return Vector2.ZERO
+	return camera.unproject_position(_s3_pump_root.global_position + Vector3(-0.02, 0.28, 0.04))
 
 
 func update_stage3_state(psi_ratio: float, is_pumping: bool, is_exploded: bool) -> void:
@@ -781,10 +910,26 @@ func _process(delta: float) -> void:
 		# Velg logam tetap bulat kaku tetapi ikut terangkat naik saat ban mengembang!
 		_s3_rim_rigid_pivot.position = Vector3(shake.x, 0.25 * _s3_tire_deform_pivot.scale.y + shake.y, 0.0)
 
-		# Update posisi & orientasi 10 segmen Selang Angin Kompresor 3D agar menyambung mulus
-		var hose_start := Vector3(0.28, 0.06, 0.04)
+		# Animasi gagang T pompa angin 3D (tertekan turun cepat saat diketuk/ditahan, lalu memantul naik!)
+		if _s3_stroke_impulse > 0.0:
+			_s3_stroke_impulse = maxf(0.0, _s3_stroke_impulse - delta * 5.2)
+		if _s3_hose_wave_energy > 0.0:
+			_s3_hose_wave_energy = maxf(0.0, _s3_hose_wave_energy - delta * 2.6)
+		if _s3_pump_handle_pivot != null:
+			var plunge_y: float = 0.0
+			if _s3_is_pumping:
+				plunge_y = -0.145 * maxf(_s3_stroke_impulse, 0.55 + 0.45 * sin(_anim_t * 16.0))
+			elif _s3_stroke_impulse > 0.01:
+				plunge_y = -0.155 * sin(_s3_stroke_impulse * PI)
+			elif not _s3_is_exploded:
+				plunge_y = sin(_anim_t * 4.2) * 0.014
+			_s3_pump_handle_pivot.position.y = lerpf(_s3_pump_handle_pivot.position.y, 0.56 + plunge_y, clampf(delta * 24.0, 0.0, 1.0))
+
+		# Update posisi & orientasi 10 segmen Selang Angin Kompresor 3D agar menyambung mulus dari tabung pompa ke pentil ban
+		var hose_start := Vector3(0.24, 0.085, 0.08)
 		var hose_end: Vector3 = _stage3_group.to_local(_s3_valve_anchor.global_position)
-		var hose_mid := Vector3((hose_start.x + hose_end.x) * 0.5, 0.022, 0.16)
+		var hose_mid := Vector3((hose_start.x + hose_end.x) * 0.5, 0.025, 0.24)
+		var active_wave: float = 1.0 if _s3_is_pumping else _s3_hose_wave_energy
 		for h_i: int in HOSE_SEGMENTS:
 			var ht0: float = float(h_i) / float(HOSE_SEGMENTS)
 			var ht1: float = float(h_i + 1) / float(HOSE_SEGMENTS)
@@ -796,9 +941,9 @@ func _process(delta: float) -> void:
 				seg_mi.look_at_from_position(mid_p, p1, Vector3.UP)
 			else:
 				seg_mi.position = mid_p
-			if _s3_is_pumping:
-				var wave: float = sin(_anim_t * 22.0 - float(h_i) * 0.85)
-				var s_mul: float = 1.0 + maxf(0.0, wave) * 0.45
+			if active_wave > 0.02:
+				var wave: float = sin(_anim_t * 24.0 - float(h_i) * 0.85)
+				var s_mul: float = 1.0 + maxf(0.0, wave) * 0.45 * active_wave
 				seg_mi.scale = Vector3(s_mul, s_mul, 1.15)
 			else:
 				seg_mi.scale = Vector3(1.0, 1.0, 1.15)

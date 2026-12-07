@@ -4,10 +4,10 @@ extends Node3D
 ## Diorama 3D bengkel tambal ban bergaya Crumbtown (VISUAL_STYLE_GUIDE.md).
 ## - Mengatur WorldEnvironment (Filmic, warna latar #F5E6CA, tanpa shadow/SSAO/glow/fog).
 ## - Mengatur DirectionalLight3D (-52°, -135°, 0°) + OmniLight3D hangat tanpa bayangan.
-## - Membangun bengkel berpotongan rumah boneka (dinding dekat rendah 0.16 m, dinding jauh berpanel
-##   kayu + jendela bertirai kotak-kotak + papan perkakas + rak ban + ember cek bocor + area tunggu Es Teh
-##   + pohon pot low-poly & lampu jalan hangat + bayangan cakram palsu di bawah seluruh perabot).
-## - Karakter chibi mekanik 0.90 m dengan ekspresi lengkap (mata manik, alis, mulut, pipi merona, poni di atas alis).
+## - Membangun bengkel pinggir jalan sejajar trotoar & jalan aspal (tanpa pola papan catur),
+##   beratap kanopi bergelombang (4 varian upgrade kosmetik), dilengkapi meja kerja, kompresor,
+##   rak ban, papan perkakas, ember air cek bocor, plang ban bekas di trotoar kiri, pohon pot, & lampu jalan.
+## - Karakter chibi mekanik 0.90 m berdiri rapi di atas trotoar (tidak di lajur jalan aspal).
 ## - Menjalankan Shader Warmup & memegang MaterialKeep agar bebas stutter kompilasi GLES3.
 
 const POOL_SIZE: int = 6
@@ -20,18 +20,70 @@ const SLOT_POSITIONS: Array[Vector3] = [
 const SPAWN_ENTRY_POS: Vector3 = Vector3(4.8, 0.04, -1.6)
 const EXIT_LEAVE_POS: Vector3 = Vector3(-1.6, 0.04, 4.8)
 
+# Titik jangkar lokal bengkel (rotasi Y = -135 deg -> +X: kanan layar, +Z: arah jalan/kamera, -Z: masuk ke bengkel)
+const WORKSHOP_ORIGIN_POS: Vector3 = Vector3(2.20, 0.0, 2.20)
+const WORKSHOP_ROT_Y_DEG: float = -135.0
+
+enum MechanicStage { IDLE = 0, BOLTS = 1, PATCH = 2, PUMP = 3 }
+
+const MECH_POS_IDLE: Vector3 = Vector3(0.92, 0.025, -0.20)
+const MECH_YAW_IDLE_DEG: float = 165.0
+
+const MECH_POS_STAGE1: Vector3 = Vector3(1.10, 0.025, -0.04)
+const MECH_YAW_STAGE1_DEG: float = -128.0 # Menghadap kanan-depan tepat ke roda kendaraan Slot 1
+
+const MECH_POS_STAGE2: Vector3 = Vector3(0.06, 0.072, -1.10)
+const MECH_YAW_STAGE2_DEG: float = -102.0 # Menghadap kanan ke ban kerja di alas karet depan meja kerja
+
+const MECH_POS_STAGE3: Vector3 = Vector3(-0.34, 0.072, -1.06)
+const MECH_YAW_STAGE3_DEG: float = -104.0 # Berdiri di kiri alas karet dengan kompresor & selang oranye terlihat jelas!
+
+const WORK_TIRE_POS_PATCH: Vector3 = Vector3(0.46, 0.115, -1.08)
+const WORK_TIRE_POS_PUMP: Vector3 = Vector3(0.14, 0.115, -1.10)
+const COMPRESSOR_HOSE_ANCHOR: Vector3 = Vector3(-0.30, 0.34, -1.56)
+
+const ROLLING_DOOR_TOP_POS: Vector3 = Vector3(0.0, 1.84, -1.50)
+const ROLLING_DOOR_LENGTH: float = 2.006
+const ROLLING_DOOR_TILT_RAD: float = -0.4877 # Miring rapi dari kotak gulungan bawah kanopi ke ambang depan bengkel
+
 var camera_rig: CameraRig3D = null
 var vehicle_pool: Array[Vehicle3D] = []
 
 var _world_env: WorldEnvironment = null
 var _sun: DirectionalLight3D = null
+var _fill_light: DirectionalLight3D = null
 var _lamp: OmniLight3D = null
+var _lamp_glow_halo: MeshInstance3D = null
+var _workshop_root: Node3D = null
 var _material_keep: Node3D = null
 var _warmup_holder: Node3D = null
 var _tent_holder: Node3D = null
-var _tent_meshes: Dictionary[String, MeshInstance3D] = {}
+var _tent_meshes: Dictionary[String, Node3D] = {}
+var _sign_pivot: Node3D = null
+var _sign_labels: Array[Label3D] = []
+var _sign_nodes: Dictionary[String, Node3D] = {}
+var _decor_holder: Node3D = null
+var _decor_nodes: Dictionary[String, Node3D] = {}
+var _lamp_decor_holder: Node3D = null
+var _lamp_nodes: Dictionary[String, Node3D] = {}
 
-# Karakter chibi mekanik 0.90 m (tanpa skeleton)
+# Rolling Door 3D penutup bengkel di Main Menu (tergulung naik mulus saat shift / toko dibuka)
+var _rolling_door_hood_mi: MeshInstance3D = null
+var _rolling_door_pivot: Node3D = null
+var _rolling_door_rails_mi: MeshInstance3D = null
+var _rolling_door_slats_mi: MeshInstance3D = null
+var _rolling_door_bottom_bar: Node3D = null
+var _rolling_door_sign_node: Node3D = null
+var _rolling_door_closed_t: float = 1.0
+var _rolling_door_target_t: float = 1.0
+
+# Elemen sungai 3D hidup di belakang bengkel (riak arus mengalir & perahu kayu mengapung lembut)
+var _river_ripples: Array[MeshInstance3D] = []
+var _river_ripple_speeds: Array[float] = []
+var _river_boat_node: Node3D = null
+var _river_boat_x: float = -1.75
+
+# Karakter chibi mekanik 0.90 m (tanpa skeleton) + 5 varian seragam kosmetik + state machine animasi per step
 var _char_root: Node3D = null
 var _char_body: Node3D = null
 var _char_head: Node3D = null
@@ -39,26 +91,62 @@ var _char_arm_l: Node3D = null
 var _char_arm_r: Node3D = null
 var _char_leg_l: Node3D = null
 var _char_leg_r: Node3D = null
-var _char_bounce_tween: Tween = null
-var _mechanic_working: bool = false
-var _anim_t: float = 0.0
+var _char_body_mi: MeshInstance3D = null
+var _char_head_mi: MeshInstance3D = null
+var _char_arm_l_mi: MeshInstance3D = null
+var _char_arm_r_mi: MeshInstance3D = null
+var _char_wrench_mi: MeshInstance3D = null
+var _char_mallet_mi: MeshInstance3D = null
+var _char_nozzle_mi: MeshInstance3D = null
+var _char_carried_tire_mi: MeshInstance3D = null
+var _work_tire_node: Node3D = null
+var _work_tire_mesh: MeshInstance3D = null
+var _work_tire_patch_mi: MeshInstance3D = null
+var _air_hose_seg1: MeshInstance3D = null
+var _air_hose_seg2: MeshInstance3D = null
+var _outfit_meshes: Dictionary[String, Dictionary] = {}
 
-# Peliharaan bengkel
+var _mechanic_working: bool = false
+var _mechanic_stage: int = MechanicStage.IDLE
+var _anim_t: float = 0.0
+var _run_t: float = 0.0
+var _bolt_punch_t: float = 0.0
+var _patch_slam_t: float = 0.0
+var _pump_stroke_t: float = 0.0
+var _mistake_flinch_t: float = 0.0
+var _celebrate_t: float = 0.0
+var _squash_amp: float = 0.0
+var _pump_psi_norm: float = 0.0
+var _is_pumping_active: bool = false
+var _patch_applied_visual: bool = false
+
+# Peliharaan bengkel (4 peliharaan aktif + opsi kosong)
 var _pet_cat_node: Node3D = null
 var _pet_rooster_node: Node3D = null
 var _pet_rooster_head: Node3D = null
+var _pet_shiba_node: Node3D = null
+var _pet_shiba_tail: Node3D = null
+var _pet_parrot_node: Node3D = null
+var _pet_parrot_body: Node3D = null
 
-# Partikel ledakan ban & percikan selesai (CPUParticles3D hemat HP kentang)
+# Partikel ledakan ban, percikan baut/selesai, & semburan angin pompa (CPUParticles3D hemat HP kentang)
 var _smoke_particles: CPUParticles3D = null
 var _spark_particles: CPUParticles3D = null
+var _air_puff_particles: CPUParticles3D = null
 
 
 func _ready() -> void:
 	_setup_lighting_and_env()
 	_setup_camera()
+	_build_workshop_root()
 	_build_static_diorama()
+	_build_river_animated_props()
 	_build_prop_shadows()
 	_build_tent_variants()
+	_build_rolling_door()
+	_build_sign_variants()
+	_build_decor_variants()
+	_build_lamp_variants()
 	_build_chibi_mechanic()
 	_build_pets()
 	_build_particles()
@@ -66,9 +154,11 @@ func _ready() -> void:
 	_build_material_keep_and_warmup()
 
 	if GameManager != null:
-		apply_cosmetics(GameManager.get_equipped_cosmetic("tent"), GameManager.get_equipped_cosmetic("pet"))
+		apply_all_cosmetics()
 		if not GameManager.cosmetic_changed.is_connected(_on_cosmetic_changed):
 			GameManager.cosmetic_changed.connect(_on_cosmetic_changed)
+	else:
+		apply_cosmetics("tent_default", "pet_none")
 
 
 func _setup_lighting_and_env() -> void:
@@ -77,9 +167,9 @@ func _setup_lighting_and_env() -> void:
 	env.background_color = Palette.BG
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Palette.SUN
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = 0.44
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_white = 1.2
+	env.tonemap_white = 1.25
 	env.glow_enabled = false
 	env.ssao_enabled = false
 	env.fog_enabled = false
@@ -90,196 +180,469 @@ func _setup_lighting_and_env() -> void:
 	_world_env.environment = env
 	add_child(_world_env)
 
+	# Matahari keemasan sedikit miring (off-axis 22 deg dari kamera) agar bevel kiri-kanan punya volume 3D tegas
 	_sun = DirectionalLight3D.new()
 	_sun.name = "SunLight"
 	_sun.light_color = Palette.SUN
-	_sun.light_energy = 0.95
+	_sun.light_energy = 1.02
 	_sun.shadow_enabled = false
-	_sun.rotation_degrees = Vector3(-52.0, -135.0, 0.0)
+	_sun.rotation_degrees = Vector3(-48.0, -158.0, 0.0)
 	add_child(_sun)
+
+	# Pantulan cahaya langit lembut dari arah berlawanan agar sisi bayangan tetap hangat & hidup (tanpa shadow map)
+	_fill_light = DirectionalLight3D.new()
+	_fill_light.name = "SkyFillLight"
+	_fill_light.light_color = Color("DCE6F7")
+	_fill_light.light_energy = 0.24
+	_fill_light.shadow_enabled = false
+	_fill_light.rotation_degrees = Vector3(-28.0, 35.0, 0.0)
+	add_child(_fill_light)
 
 	_lamp = OmniLight3D.new()
 	_lamp.name = "WorkshopLamp"
 	_lamp.light_color = Palette.LAMP
-	_lamp.light_energy = 0.55
-	_lamp.omni_range = 4.6
+	_lamp.light_energy = 0.58
+	_lamp.omni_range = 5.2
 	_lamp.shadow_enabled = false
-	_lamp.position = Vector3(3.15, 1.65, 3.55)
+	_lamp.position = Vector3(3.05, 1.55, 3.05)
 	add_child(_lamp)
 
 
 func _setup_camera() -> void:
 	camera_rig = CameraRig3D.new()
 	camera_rig.name = "CameraRig3D"
-	camera_rig.base_focus = Vector3(2.35, 0.48, 2.35)
+	camera_rig.base_focus = Vector3(2.35, 0.45, 2.35)
 	add_child(camera_rig)
 
 
+func _build_workshop_root() -> void:
+	# Node induk sejajar jalan/trotoar:
+	# Local +X = Kanan layar, Local +Y = Atas, Local +Z = Maju ke jalan/kamera, Local -Z = Masuk ke bengkel
+	_workshop_root = Node3D.new()
+	_workshop_root.name = "WorkshopAlignedRoot"
+	_workshop_root.position = WORKSHOP_ORIGIN_POS
+	_workshop_root.rotation_degrees = Vector3(0.0, WORKSHOP_ROT_Y_DEG, 0.0)
+	add_child(_workshop_root)
+
+
 func _build_static_diorama() -> void:
-	var base_mesh: ArrayMesh = MeshFactory.get_or_build("workshop_static_base", func(b: MeshFactory.MeshBuilder) -> void:
-		var road_rot := Basis(Vector3.UP, deg_to_rad(45.0))
-		# Pelat dasar lingkungan trotoar hangat & rumput tepi belakang yang sedikit diredam (VISUAL_STYLE_GUIDE §5.2)
-		b.add_rounded_slab(Transform3D(road_rot, Vector3(2.85, -0.14, 2.85)), Vector3(8.8, 0.20, 6.2), 0.06, Color("E5D4B7"))
-		b.add_rounded_slab(Transform3D(road_rot, Vector3(2.55, -0.09, 2.55)), Vector3(8.4, 0.18, 5.2), 0.05, Palette.SIDEWALK_CREAM)
+	var base_mesh: ArrayMesh = MeshFactory.get_or_build("workshop_static_base_v8_river", func(b: MeshFactory.MeshBuilder) -> void:
+		# 1. Lingkungan Sekitar (Taman depan, trotoar, kanstin, jalan aspal, & latar belakang SUNGAI khas pinggir kali Indonesia!)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.15, 6.40)), Vector3(11.6, 0.22, 8.60), 0.06, Palette.GRASS_SOFT)
+		# Jalur setapak batu taman di seberang jalan (z = +3.65) + batu pijakan halus
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.02, 3.65)), Vector3(11.0, 0.05, 0.86), 0.02, Color("DDD0B8"))
+		for st_i: int in range(-4, 5):
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(float(st_i) * 1.05, 0.008, 3.65)), Vector3(0.68, 0.02, 0.56), 0.01, Color("E7DCC6"))
 
-		# Kantin jalan & kerb pembatas trotoar
-		b.add_rounded_slab(Transform3D(road_rot, Vector3(2.08, 0.025, 2.08)), Vector3(8.4, 0.07, 0.14), 0.02, Color("C9B393"))
-		b.add_rounded_slab(Transform3D(road_rot, Vector3(1.02, 0.025, 1.02)), Vector3(8.4, 0.07, 0.14), 0.02, Color("C9B393"))
+		# Trotoar bengkel utama (z = -2.65 .. +0.16) & trotoar seberang jalan (z = +1.68 .. +2.50)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.05, -1.24)), Vector3(10.6, 0.14, 2.86), 0.04, Palette.SIDEWALK_CREAM)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.05, 2.09)), Vector3(10.6, 0.14, 0.84), 0.03, Palette.SIDEWALK_CREAM)
+		# Pola ubin trotoar dua warna lembut + garis nat halus (depan bengkel & seberang jalan)
+		for sw_i: int in range(-4, 5):
+			var tx: float = float(sw_i) * 0.92
+			if sw_i % 2 == 0:
+				b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx, 0.021, -0.22)), Vector3(0.88, 0.004, 0.68), Palette.SIDEWALK_TILE_ALT)
+				b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx + 0.46, 0.021, 2.08)), Vector3(0.88, 0.004, 0.64), Palette.SIDEWALK_TILE_ALT)
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx + 0.46, 0.023, -0.22)), Vector3(0.022, 0.004, 0.72), Color("C6B090"))
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx, 0.023, 2.08)), Vector3(0.022, 0.004, 0.68), Color("C6B090"))
 
-		# Pita jalan aspal hangat dengan marka putus-putus
-		b.add_rounded_slab(Transform3D(road_rot, Vector3(1.55, 0.015, 1.55)), Vector3(8.5, 0.04, 1.48), 0.015, Palette.ASPHALT_WARM)
-		for m_i: int in range(-3, 4):
-			var mark_offset: Vector3 = Vector3(-1.0, 0.0, 1.0).normalized() * (float(m_i) * 1.08)
-			b.add_box(Transform3D(road_rot, Vector3(1.55, 0.039, 1.55) + mark_offset), Vector3(0.46, 0.008, 0.075), Palette.BUTTER)
+		# Kanstin Trotoar Khas Indonesia (blok selang-seling krem & cokelat arang yang rapi!)
+		for k_i: int in range(-9, 10):
+			var kx: float = float(k_i) * 0.52
+			var k_col: Color = Palette.CURB_LIGHT if posmod(k_i, 2) == 0 else Palette.CURB_DARK
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(kx, 0.030, 0.16)), Vector3(0.50, 0.075, 0.14), 0.018, k_col)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(kx, 0.028, 1.68)), Vector3(0.50, 0.072, 0.14), 0.018, k_col)
 
-		# Lantai bengkel utama: ubin kotak-kotak terakota & krem vanila (5x5 ubin @ 0.5 m)
-		b.add_checker_plane(Transform3D(Basis.IDENTITY, Vector3(3.75, 0.026, 3.75)), 2.5, 2.5, 5, 5, Palette.TERRACOTTA, Palette.SIDEWALK_CREAM)
+		# Pita jalan aspal hangat (z = +0.20 .. +1.64, pusat di z = +0.92) + jejak ban halus + marka tepi & tengah
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.014, 0.92)), Vector3(10.6, 0.04, 1.46), 0.015, Palette.ASPHALT_WARM)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.035, 0.64)), Vector3(10.4, 0.004, 0.24), Palette.ASPHALT_TRACK)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.035, 1.20)), Vector3(10.4, 0.004, 0.24), Palette.ASPHALT_TRACK)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, 0.28)), Vector3(10.4, 0.004, 0.032), Color("B8AA96"))
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, 1.56)), Vector3(10.4, 0.004, 0.032), Color("B8AA96"))
+		for m_i: int in range(-4, 5):
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(float(m_i) * 1.08, 0.038, 0.92)), Vector3(0.46, 0.008, 0.078), Palette.BUTTER)
+		for gx: float in [-1.85, 1.75]:
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(gx, 0.036, 0.25)), Vector3(0.28, 0.008, 0.12), 0.003, Palette.CURB_DARK)
 
-		# Potongan rumah boneka (VISUAL_STYLE_GUIDE §7): dinding dekat (z=2.55 & x=2.55) rendah 0.16 m
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.75, 0.08, 2.55)), Vector3(2.56, 0.16, 0.11), 0.025, Palette.PINE)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(2.55, 0.08, 3.75)), Vector3(0.11, 0.16, 2.56), 0.025, Palette.PINE)
+		# Pagar kayu taman & rumpun semak-bunga organik bervariasi di seberang jalan (z = +2.66 .. +3.10)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.26, 2.66)), Vector3(10.2, 0.045, 0.045), 0.012, Palette.PINE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.14, 2.66)), Vector3(10.2, 0.040, 0.040), 0.010, Palette.PINE)
+		for f_i: int in range(-5, 6):
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(float(f_i) * 0.92, 0.20, 2.66)), Vector3(0.075, 0.36, 0.075), 0.015, Palette.CARAMEL)
+		# Rumpun semak organik asimetris (ukuran & posisi bervariasi agar tampak alami!)
+		var bush_clusters: Array[Array] = [
+			[-2.95, 2.94, 1.15, true],
+			[-2.35, 3.00, 0.82, false],
+			[-1.18, 2.96, 1.00, true],
+			[0.35, 2.98, 0.92, false],
+			[0.88, 2.94, 0.78, true],
+			[2.28, 2.96, 1.12, true],
+			[2.92, 3.02, 0.88, false],
+		]
+		for bc: Array in bush_clusters:
+			var bx: float = float(bc[0])
+			var bz: float = float(bc[1])
+			var sc: float = float(bc[2])
+			var has_fl: bool = bool(bc[3])
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(bx, 0.16 * sc, bz)), Vector3(0.28, 0.20, 0.24) * sc, Palette.LEAF_DEEP)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(bx - 0.14 * sc, 0.14 * sc, bz + 0.05)), Vector3(0.19, 0.16, 0.18) * sc, Palette.HEDGE_GREEN)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(bx + 0.13 * sc, 0.18 * sc, bz - 0.04)), Vector3(0.18, 0.16, 0.18) * sc, Palette.LEAF_MID)
+			if has_fl:
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(bx + 0.02, 0.29 * sc, bz + 0.05)), Vector3(0.044, 0.044, 0.044), Palette.BUTTER if bx < 0.0 else Palette.STRAWBERRY)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(bx - 0.11 * sc, 0.23 * sc, bz + 0.09)), Vector3(0.036, 0.036, 0.036), Palette.FLOUR_WHITE)
 
-		# Dinding jauh (+Z kanan-belakang & +X kiri-belakang) setinggi 1.95 m dengan wainscot kayu & lis atas
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.75, 0.98, 4.95)), Vector3(2.56, 1.96, 0.12), 0.03, Palette.FLOUR_WHITE)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.95, 0.98, 3.75)), Vector3(0.12, 1.96, 2.56), 0.03, Palette.FLOUR_WHITE)
-		# Panel kayu bawah (dado/wainscoting) & balok lis atap
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.73, 0.28, 4.88)), Vector3(2.44, 0.52, 0.04), 0.015, Palette.PINE)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.88, 0.28, 3.73)), Vector3(0.04, 0.52, 2.44), 0.015, Palette.PINE)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.75, 1.95, 4.92)), Vector3(2.60, 0.10, 0.16), 0.025, Palette.DARK_BROWN)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.92, 1.95, 3.75)), Vector3(0.16, 0.10, 2.60), 0.025, Palette.DARK_BROWN)
-		# Pilar sudut belakang
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.92, 1.00, 4.92)), Vector3(0.18, 2.00, 0.18), 0.03, Palette.CARAMEL)
+		# Tanggul batu kali, pagar pembatas pinggir sungai, & pemandangan SUNGAI 3D penuh di belakang bengkel!
+		# 1a. Tanggul & parapet pinggir kali di sisi kiri-kanan bengkel (z = -2.58 .. -3.28)
+		for side_s: float in [-1.0, 1.0]:
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(side_s * 3.40, 0.24, -2.58)), Vector3(3.45, 0.44, 0.14), 0.025, Palette.NEIGHBOR_CREAM)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(side_s * 3.40, 0.48, -2.58)), Vector3(3.52, 0.065, 0.19), 0.018, Color("B5A58E"))
+			# Pagar besi pembatas pinggir kali agar aman & autentik
+			b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(side_s * 3.40, 0.66, -2.58)), 0.018, 0.018, 3.40, Palette.STEEL_GRAY, 6)
+			for p_i: int in 4:
+				var px: float = side_s * (2.05 + float(p_i) * 0.85)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(px, 0.58, -2.58)), 0.022, 0.024, 0.22, Color("6B7780"), 6)
+		# Talud miring batu kali & rumput tepi sungai dekat (z = -2.65 .. -3.28)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-24.0)), Vector3(0.0, -0.02, -2.92)), Vector3(13.2, 0.22, 0.72), 0.03, Color("B2A490"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.11, -3.28)), Vector3(13.2, 0.14, 0.26), 0.03, Palette.HEDGE_GREEN)
+		# Rumpun semak tepi kali di sisi kiri & kanan bengkel
+		for rb: Array in [[-2.35, -2.95, 0.92], [-3.15, -3.02, 1.05], [2.38, -2.95, 0.90], [3.18, -3.04, 1.04]]:
+			var rbx: float = float(rb[0])
+			var rbz: float = float(rb[1])
+			var rbs: float = float(rb[2])
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(rbx, 0.36 * rbs, rbz)), Vector3(0.38, 0.28, 0.30) * rbs, Palette.LEAF_DEEP)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(rbx + 0.16 * rbs, 0.44 * rbs, rbz - 0.06)), Vector3(0.28, 0.24, 0.26) * rbs, Palette.LEAF_MID)
 
-		# Jendela (lebar 0.78 m di ~0.55 tinggi dinding) di dinding +Z dengan tirai kotak-kotak pastel
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.55, 1.10, 4.87)), Vector3(0.84, 0.64, 0.06), 0.02, Palette.CARAMEL)
-		b.add_checker_plane(
-			Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(3.55, 1.12, 4.83)),
-			0.74, 0.52, 4, 3, Palette.MINT, Palette.FLOUR_WHITE
-		)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.55, 1.42, 4.84)), Vector3(0.88, 0.08, 0.08), 0.02, Palette.STRAWBERRY)
+		# 1b. Permukaan Air Sungai 3D yang Luas, Segar & Berlapis Gradasi (z = -3.18 .. -8.25, y = -0.18)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.22, -5.75)), Vector3(13.6, 0.08, 5.20), Color("6CBDD2"))
+		# Kanal arus tengah sedikit lebih dalam agar berdimensi
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.176, -5.65)), Vector3(13.6, 0.012, 2.55), Color("58ABC2"))
+		# Tepi air dangkal & buih tipis di sepanjang pinggir tanggul dekat & seberang sungai
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.174, -3.48)), Vector3(13.6, 0.010, 0.56), Color("94D7E3"))
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.170, -3.32)), Vector3(13.6, 0.008, 0.10), Color("E6F7F8"))
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.174, -7.85)), Vector3(13.6, 0.010, 0.64), Color("94D7E3"))
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.170, -8.06)), Vector3(13.6, 0.008, 0.10), Color("E6F7F8"))
 
-		# Papan Gantungan Perkakas (Pegboard) di dinding +X kiri-belakang
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.86, 1.14, 3.55)), Vector3(0.05, 0.62, 0.92), 0.015, Palette.PINE)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.83, 1.18, 3.32)), Vector3(0.03, 0.28, 0.06), 0.01, Palette.CHROME_WARM)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.83, 1.15, 3.55)), Vector3(0.03, 0.22, 0.06), 0.01, Palette.TENT_BAJA_RED)
-		b.add_torus(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(4.82, 1.16, 3.78)), 0.05, 0.09, Palette.ACCENT_GOLD)
+		# Batu kali berlumut & daun teratai/eceng gondok manis di pinggir sungai
+		for rk: Array in [
+			[-2.78, -3.95, 0.26, 0.16],
+			[-2.42, -4.18, 0.18, 0.12],
+			[2.72, -4.22, 0.28, 0.17],
+			[2.34, -3.96, 0.19, 0.12],
+			[-1.92, -7.62, 0.26, 0.16],
+			[2.10, -7.56, 0.24, 0.15],
+		]:
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(float(rk[0]), -0.14, float(rk[1]))), Vector3(float(rk[2]), float(rk[3]), float(rk[2]) * 0.85), Color("8E8A80"))
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(float(rk[0]) + 0.04, -0.14 + float(rk[3]) * 0.45, float(rk[1]) - 0.03)), Vector3(float(rk[2]) * 0.58, float(rk[3]) * 0.45, float(rk[2]) * 0.52), Palette.HEDGE_GREEN)
+		for lp: Array in [[-2.02, -4.68, true], [2.46, -4.92, false], [1.18, -7.32, true], [-0.95, -7.45, false]]:
+			var lpx: float = float(lp[0])
+			var lpz: float = float(lp[1])
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(lpx, -0.168, lpz)), 0.14, 0.14, 0.016, Palette.LEAF_MID, 8)
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(lpx + 0.19, -0.168, lpz - 0.09)), 0.10, 0.10, 0.016, Palette.HEDGE_GREEN, 8)
+			if bool(lp[2]):
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(lpx, -0.138, lpz)), Vector3(0.048, 0.042, 0.048), Palette.STRAWBERRY)
 
-		# Rak Ban & Velg Cadangan di sudut dinding +X
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.56, 0.42, 4.42)), Vector3(0.42, 0.80, 0.72), 0.03, Palette.CARAMEL)
-		for t_i: int in 3:
-			var ty: float = 0.16 + float(t_i) * 0.22
-			b.add_torus(Transform3D(Basis.IDENTITY, Vector3(4.52, ty, 4.42)), 0.09, 0.22, Palette.RUBBER_DARK)
-			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(4.52, ty, 4.42)), 0.10, 0.10, 0.06, Palette.ACCENT_GOLD if t_i == 2 else Palette.CHROME_WARM, 10)
+		# 1c. Seberang Sungai (Tepi Berpasir, Padang Rumput Hangat, Dermaga Mini, & Pohon Seberang — penuh hingga tepi atas layar!)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.10, -8.38)), Vector3(13.6, 0.16, 0.62), 0.04, Color("E5D4B3"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.02, -11.40)), Vector3(14.0, 0.24, 5.80), 0.06, Color("BFD6A2"))
+		# Jalur tanah lembut & dermaga kayu mungil di tepi seberang kanan
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.102, -9.25)), Vector3(13.4, 0.02, 0.52), 0.01, Color("DFD1B5"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(1.55, -0.02, -8.02)), Vector3(0.62, 0.055, 0.78), 0.012, Palette.PINE)
+		for dp_x: float in [1.30, 1.80]:
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(dp_x, -0.06, -7.68)), 0.036, 0.040, 0.34, Palette.CARAMEL, 6)
+		# Pohon & rumpun semak seberang sungai (ditempatkan seimbang di kiri & kanan agar teks HUD atas tetap lapang!)
+		for ft: Array in [[-2.92, -8.85, 1.05], [-2.12, -9.25, 0.85], [2.42, -8.95, 1.00], [3.15, -9.35, 0.88]]:
+			var ftx: float = float(ft[0])
+			var ftz: float = float(ft[1])
+			var fts: float = float(ft[2])
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ftx, 0.26 * fts, ftz)), 0.055 * fts, 0.075 * fts, 0.48 * fts, Palette.CARAMEL, 8)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(ftx, 0.58 * fts, ftz)), Vector3(0.36, 0.28, 0.34) * fts, Palette.LEAF_DEEP)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(ftx - 0.16 * fts, 0.62 * fts, ftz + 0.08)), Vector3(0.25, 0.22, 0.24) * fts, Palette.LEAF_MID)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(ftx + 0.14 * fts, 0.72 * fts, ftz - 0.05)), Vector3(0.24, 0.20, 0.24) * fts, Palette.LEAF_LIGHT)
+		for fb: Array in [[-1.18, -8.65, 0.78], [0.15, -8.72, 0.72], [0.95, -8.78, 0.80]]:
+			var fbx: float = float(fb[0])
+			var fbz: float = float(fb[1])
+			var fbs: float = float(fb[2])
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(fbx, 0.16 * fbs, fbz)), Vector3(0.30, 0.20, 0.26) * fbs, Palette.HEDGE_GREEN)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(fbx + 0.15 * fbs, 0.19 * fbs, fbz - 0.04)), Vector3(0.22, 0.17, 0.20) * fbs, Palette.LEAF_LIGHT)
 
-		# Meja Kerja 0.42 m (di bawah garis dada chibi 0.44 m, VISUAL_STYLE_GUIDE §3)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.45, 0.39, 3.72)), Vector3(0.96, 0.08, 0.52), 0.03, Palette.PINE)
-		for lx: float in [-0.40, 0.40]:
+		# 2. Lantai Beton Bengkel yang Rapi & Kontras Hangat (z = -2.38 .. -0.58, x = -1.66 .. +1.66) — TANPA papan catur!
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, -1.48)), Vector3(3.38, 0.06, 1.84), 0.025, Color("CFC1AC"))
+		# Garis nat lantai beton, lis keselamatan kuning lembut, & alas karet kerja berbingkai di tengah bengkel
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.067, -1.48)), Vector3(3.24, 0.004, 0.02), Color("B09F86"))
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.067, -1.48)), Vector3(0.02, 0.004, 1.72), Color("B09F86"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.08, 0.068, -1.16)), Vector3(1.34, 0.010, 0.68), 0.005, Color("8C7E6E"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.08, 0.072, -1.16)), Vector3(1.24, 0.010, 0.58), 0.005, Color("A69887"))
+		# Bibir ramp masuk beton di depan garasi (z = -0.55)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(9.0)), Vector3(0.0, 0.027, -0.55)), Vector3(3.24, 0.038, 0.15), 0.01, Color("B9AA95"))
+
+		# 3. Struktur Bangunan Bengkel Cutaway Terbuka (Sejajar Jalan, Tanpa Balok Depan Menghalangi Interior)
+		# Dinding belakang utama (z = -2.38, lebar 3.46 m, tinggi 2.02 m — masuk rapi di bawah atap miring)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.03, -2.38)), Vector3(3.46, 2.00, 0.14), 0.03, Palette.FLOUR_WHITE)
+		# Panel kayu wainscoting bawah dinding belakang dengan alur papan vertikal & lis tengah
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.28, -2.30)), Vector3(3.26, 0.46, 0.04), 0.015, Palette.PINE)
+		for w_i: int in range(-4, 5):
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(float(w_i) * 0.36, 0.28, -2.278)), Vector3(0.016, 0.44, 0.01), Palette.CARAMEL)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.52, -2.29)), Vector3(3.28, 0.055, 0.065), 0.015, Palette.CARAMEL)
+		# Balok top-plate atas & kaso plafon kayu yang terlihat hangat di bawah atap
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 2.02, -2.36)), Vector3(3.50, 0.09, 0.18), 0.02, Palette.DARK_BROWN)
+		for raf_x: float in [-1.10, -0.36, 0.36, 1.10]:
+			b.add_rounded_slab(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(13.0)), Vector3(raf_x, 1.98, -1.96)), Vector3(0.065, 0.07, 0.92), 0.012, Palette.CARAMEL)
+
+		# Dinding samping kiri (x = -1.66) & kanan (x = +1.66) model Dollhouse Cutaway yang mulus
+		for side_sign: float in [-1.0, 1.0]:
+			var sx: float = side_sign * 1.66
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 0.98, -2.00)), Vector3(0.14, 1.88, 0.78), 0.025, Palette.FLOUR_WHITE)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx - side_sign * 0.07, 0.28, -2.00)), Vector3(0.04, 0.46, 0.70), 0.015, Palette.PINE)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 1.02, -2.36)), Vector3(0.17, 1.98, 0.17), 0.025, Palette.CARAMEL)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 0.98, -1.62)), Vector3(0.15, 1.90, 0.15), 0.025, Palette.CARAMEL)
+			b.add_rounded_slab(
+				Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-38.0)), Vector3(sx, 1.76, -1.53)),
+				Vector3(0.08, 0.07, 0.24), 0.015, Palette.DARK_BROWN
+			)
+			# Tembok rendah depan cutaway dengan aksen bata terakota hangat & lis kayu
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 0.30, -1.13)), Vector3(0.14, 0.50, 0.98), 0.025, Palette.PINE)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 0.12, -1.13)), Vector3(0.16, 0.14, 1.00), 0.02, Color("B59F84"))
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 0.57, -1.13)), Vector3(0.18, 0.06, 1.02), 0.02, Palette.CARAMEL)
+			# Tiang gerbang pendek depan bengkel (z = -0.62) dengan alas batu & topi kayu
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 0.11, -0.62)), Vector3(0.20, 0.16, 0.20), 0.02, Color("B59F84"))
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 0.42, -0.62)), Vector3(0.16, 0.70, 0.16), 0.025, Palette.CARAMEL)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, 0.79, -0.62)), Vector3(0.21, 0.07, 0.21), 0.02, Palette.DARK_BROWN)
+
+		# 4. Papan Gantungan Perkakas (Pegboard) di Dinding Belakang Kiri (x = -0.86, y = 1.02, z = -2.29)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.86, 1.02, -2.29)), Vector3(0.98, 0.58, 0.05), 0.015, Palette.CARAMEL)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.86, 1.02, -2.26)), Vector3(0.88, 0.48, 0.03), 0.01, Color("C2925A"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-1.12, 1.04, -2.24)), Vector3(0.06, 0.28, 0.03), 0.01, Palette.CHROME_WARM)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.90, 1.02, -2.24)), Vector3(0.06, 0.24, 0.03), 0.01, Palette.TENT_BAJA_RED)
+		b.add_torus(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.62, 1.03, -2.23)), 0.055, 0.095, Palette.ACCENT_GOLD)
+
+		# Rak kecil botol oli & kaleng lem + poster mini daftar harga di tengah dinding belakang
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.02, 0.84, -2.25)), Vector3(0.46, 0.05, 0.14), 0.015, Palette.CARAMEL)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.14, 0.96, -2.25)), 0.045, 0.045, 0.18, Palette.TENT_BAJA_RED, 8)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.14, 1.06, -2.25)), 0.022, 0.022, 0.03, Palette.FLOUR_WHITE, 8)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.02, 0.94, -2.25)), 0.042, 0.042, 0.14, Palette.TENT_BLUE, 8)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.02, 1.02, -2.25)), 0.020, 0.020, 0.03, Palette.BUTTER, 8)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.10, 0.95, -2.25)), 0.044, 0.044, 0.16, Palette.GOLD_CRUST, 8)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.02, 1.24, -2.29)), Vector3(0.42, 0.24, 0.03), 0.01, Palette.BUTTER)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.02, 1.29, -2.27)), Vector3(0.32, 0.03, 0.01), Palette.TENT_BAJA_RED)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.02, 1.22, -2.27)), Vector3(0.28, 0.022, 0.01), Palette.DARK_BROWN)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.02, 1.17, -2.27)), Vector3(0.24, 0.022, 0.01), Palette.DARK_BROWN)
+
+		# 5. Jendela Kaca Bengkel Berkilau + Tanaman Kaktus Mini di Ambang Jendela (x = +0.82, y = 1.03, z = -2.29)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.82, 1.03, -2.29)), Vector3(0.94, 0.60, 0.06), 0.02, Palette.CARAMEL)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.82, 1.03, -2.26)), Vector3(0.82, 0.48, 0.03), 0.01, Color("8EB8C9"))
+		# Pantulan cahaya diagonal di kaca jendela
+		b.add_box(Transform3D(Basis(Vector3.FORWARD, 0.55), Vector3(0.64, 1.11, -2.242)), Vector3(0.055, 0.28, 0.01), Color("D7EEF5"))
+		b.add_box(Transform3D(Basis(Vector3.FORWARD, 0.55), Vector3(0.98, 0.96, -2.242)), Vector3(0.045, 0.24, 0.01), Color("D7EEF5"))
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.82, 1.03, -2.238)), Vector3(0.04, 0.48, 0.03), Palette.FLOUR_WHITE)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.82, 1.03, -2.238)), Vector3(0.82, 0.04, 0.03), Palette.FLOUR_WHITE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.82, 0.71, -2.24)), Vector3(1.00, 0.07, 0.10), 0.02, Palette.DARK_BROWN)
+		# Pot tanaman mungil di ambang jendela kanan
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(1.12, 0.79, -2.23)), 0.048, 0.038, 0.08, Palette.TERRACOTTA, 8)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(1.12, 0.86, -2.23)), Vector3(0.055, 0.055, 0.055), Palette.LEAF_MID)
+
+		# 6. Perabot Interior Bengkel (Tertata Rapi, Detail & 100% Terlihat)
+		for rx: float in [-1.42, -0.92]:
+			for rz: float in [-2.02, -1.68]:
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(rx, 0.36, rz)), 0.025, 0.025, 0.66, Palette.DARK_BROWN, 8)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-1.17, 0.14, -1.85)), Vector3(0.58, 0.04, 0.38), 0.012, Palette.CARAMEL)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-1.17, 0.44, -1.85)), Vector3(0.58, 0.04, 0.38), 0.012, Palette.CARAMEL)
+		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(-1.17, 0.24, -1.84)), 0.072, 0.165, Palette.RUBBER_DARK)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-1.17, 0.24, -1.84)), 0.085, 0.085, 0.055, Palette.CHROME_WARM, 10)
+		var tire_display_rot := Basis(Vector3.RIGHT, deg_to_rad(68.0))
+		for d_i: int in 2:
+			var dx: float = -1.30 + float(d_i) * 0.26
+			b.add_torus(Transform3D(tire_display_rot, Vector3(dx, 0.61, -1.84)), 0.056, 0.132, Palette.RUBBER_DARK)
+			b.add_cylinder(Transform3D(tire_display_rot, Vector3(dx, 0.61, -1.84)), 0.072, 0.072, 0.045, Palette.ACCENT_GOLD if d_i == 1 else Palette.CHROME_WARM, 10)
+		for st_i: int in 2:
+			var sy: float = 0.14 + float(st_i) * 0.14
+			b.add_torus(Transform3D(Basis.IDENTITY, Vector3(-1.34, sy, -1.34)), 0.072, 0.165, Palette.RUBBER_DARK)
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-1.34, sy, -1.34)), 0.08, 0.08, 0.05, Palette.CHROME_WARM, 10)
+
+		# Tabung Kompresor Angin Oranye beroda + katup pengaman merah & pegangan dorong
+		var comp_xform := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-0.30, 0.30, -1.78))
+		b.add_capsule(comp_xform, 0.165, 0.62, Palette.GOLD_CRUST)
+		for cw_x: float in [-0.46, -0.14]:
+			b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(cw_x, 0.12, -1.78)), 0.075, 0.075, 0.05, Palette.RUBBER_DARK, 10)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.30, 0.50, -1.78)), Vector3(0.22, 0.14, 0.18), 0.03, Palette.DARK_BROWN)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.12, 0.48, -1.78)), 0.030, 0.030, 0.08, Palette.TENT_BAJA_RED, 8)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.30, 0.56, -1.68)), Vector3(0.055, 0.055, 0.03), Palette.FLOUR_WHITE)
+		b.add_box(Transform3D(Basis(Vector3.FORWARD, 0.4), Vector3(-0.30, 0.56, -1.65)), Vector3(0.035, 0.012, 0.01), Palette.TENT_BAJA_RED)
+		b.add_torus(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.30, 0.30, -1.58)), 0.062, 0.105, Palette.TERRACOTTA)
+
+		# Meja Kerja Kayu 0.42 m lengkap dengan laci depan, rak bawah, & kotak tambal
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.62, 0.41, -1.58)), Vector3(1.04, 0.08, 0.52), 0.03, Palette.PINE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.62, 0.31, -1.56)), Vector3(0.86, 0.12, 0.44), 0.018, Palette.CARAMEL)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.42, 0.31, -1.33)), Vector3(0.024, 0.024, 0.024), Palette.ACCENT_GOLD)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.82, 0.31, -1.33)), Vector3(0.024, 0.024, 0.024), Palette.ACCENT_GOLD)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.62, 0.15, -1.58)), Vector3(0.90, 0.04, 0.40), 0.012, Palette.PINE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.45, 0.21, -1.54)), Vector3(0.24, 0.09, 0.22), 0.018, Palette.BUTTER)
+		for lx: float in [-0.44, 0.44]:
 			for lz: float in [-0.19, 0.19]:
-				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(3.45 + lx, 0.19, 3.72 + lz)), 0.036, 0.036, 0.38, Palette.CARAMEL, 8)
-		# Kotak Perkakas Merah & Alat Pres Tambal Vulkanisir di atas meja
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.66, 0.49, 3.72)), Vector3(0.28, 0.12, 0.18), 0.025, Palette.TENT_BAJA_RED)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(3.18, 0.48, 3.72)), Vector3(0.16, 0.10, 0.16), 0.02, Palette.STEEL_GRAY)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(3.18, 0.58, 3.72)), 0.025, 0.025, 0.14, Palette.GOLD_CRUST, 8)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.62 + lx, 0.21, -1.58 + lz)), 0.036, 0.036, 0.36, Palette.CARAMEL, 8)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.32, 0.51, -1.60)), Vector3(0.30, 0.12, 0.19), 0.025, Palette.TENT_BAJA_RED)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.32, 0.58, -1.60)), Vector3(0.12, 0.025, 0.03), 0.008, Palette.CHROME_WARM)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.60, 0.49, -1.52)), 0.045, 0.045, 0.09, Palette.ACCENT_GOLD, 8)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.88, 0.50, -1.58)), Vector3(0.19, 0.10, 0.19), 0.02, Palette.STEEL_GRAY)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.88, 0.60, -1.58)), 0.026, 0.026, 0.14, Palette.GOLD_CRUST, 8)
 
-		# Tabung Kompresor Angin Lengkap (tabung + roda + blok mesin + manometer + gulungan selang)
-		var comp_xform := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(4.28, 0.32, 3.30))
-		b.add_capsule(comp_xform, 0.17, 0.62, Palette.GOLD_CRUST)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(4.28, 0.52, 3.30)), Vector3(0.22, 0.14, 0.18), 0.03, Palette.DARK_BROWN)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(4.14, 0.58, 3.22)), Vector3(0.055, 0.055, 0.03), Palette.FLOUR_WHITE)
-		b.add_torus(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(4.02, 0.34, 3.28)), 0.07, 0.12, Palette.TERRACOTTA)
+		# Ember Air Cek Bocor Ban di sudut kanan depan dalam bengkel (x = +1.30, z = -0.94)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(1.30, 0.19, -0.94)), 0.21, 0.16, 0.24, Palette.TENT_BLUE, 12)
+		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(1.30, 0.31, -0.94)), 0.018, 0.212, Color("3A678C"))
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(1.30, 0.30, -0.94)), 0.185, 0.185, 0.02, Palette.MINT, 12)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(1.27, 0.32, -0.93)), Vector3(0.032, 0.025, 0.032), Palette.FLOUR_WHITE)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(1.34, 0.315, -0.90)), Vector3(0.022, 0.018, 0.022), Palette.FLOUR_WHITE)
 
-		# Ember Air Cek Bocor Ban di dekat area kerja depan
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(2.85, 0.14, 2.95)), 0.20, 0.16, 0.24, Palette.TENT_BLUE, 10)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(2.85, 0.24, 2.95)), 0.18, 0.18, 0.02, Palette.MINT, 10)
+		# 7. Area Trotoar Kiri dibiarkan terbuka untuk plang ban bekas "TAMBAL BAN" (_sign_pivot di x = -2.76, z = -0.36).
 
-		# Area Tunggu Pelanggan ("Kursi Tunggu & Es Teh") di trotoar kiri
-		var bench_rot := Basis(Vector3.UP, deg_to_rad(45.0))
-		b.add_rounded_slab(Transform3D(bench_rot, Vector3(4.15, 0.24, 1.55)), Vector3(0.82, 0.07, 0.34), 0.025, Palette.PINE)
-		b.add_rounded_slab(Transform3D(bench_rot, Vector3(4.26, 0.42, 1.66)), Vector3(0.82, 0.24, 0.07), 0.025, Palette.PINE)
-		# Meja kecil & Teko Es Teh Manis
-		b.add_rounded_slab(Transform3D(bench_rot, Vector3(3.58, 0.32, 2.12)), Vector3(0.38, 0.06, 0.38), 0.02, Palette.CARAMEL)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(3.58, 0.16, 2.12)), 0.04, 0.06, 0.30, Palette.DARK_BROWN, 8)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(3.55, 0.42, 2.10)), 0.055, 0.065, 0.14, Palette.GOLD_CRUST, 8)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(3.66, 0.39, 2.18)), 0.032, 0.028, 0.09, Palette.FLOUR_WHITE, 8)
+		# 8. 2 Pohon Bulat Rimbuan Berlapis dalam Pot Terakota Berbibir di sisi kiri & kanan bengkel
+		for tree_pos: Vector3 in [Vector3(-2.66, 0.02, -1.42), Vector3(2.66, 0.02, -1.42)]:
+			b.add_cylinder(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.0, 0.15, 0.0)), 0.20, 0.15, 0.30, Palette.TERRACOTTA, 10)
+			b.add_cylinder(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.0, 0.30, 0.0)), 0.225, 0.215, 0.055, Color("B55A32"), 10)
+			b.add_cylinder(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.0, 0.32, 0.0)), 0.18, 0.18, 0.02, Palette.DARK_BROWN, 10)
+			b.add_cylinder(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.0, 0.50, 0.0)), 0.055, 0.075, 0.44, Palette.CARAMEL, 8)
+			# Tajuk dedaunan 5 bola bertingkat (gelap di bawah, sedang di tengah, cerah terkena matahari di puncak!)
+			b.add_sphere(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.0, 0.78, 0.0)), Vector3(0.32, 0.24, 0.32), Palette.LEAF_DEEP)
+			b.add_sphere(Transform3D(Basis.IDENTITY, tree_pos + Vector3(-0.18, 0.80, 0.12)), Vector3(0.22, 0.19, 0.22), Palette.LEAF_MID)
+			b.add_sphere(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.18, 0.82, -0.08)), Vector3(0.21, 0.18, 0.21), Palette.LEAF_MID)
+			b.add_sphere(Transform3D(Basis.IDENTITY, tree_pos + Vector3(-0.04, 0.96, 0.04)), Vector3(0.25, 0.21, 0.25), Palette.LEAF_LIGHT)
+			b.add_sphere(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.12, 0.92, 0.10)), Vector3(0.16, 0.15, 0.16), Palette.LEAF_LIGHT)
 
-		# 2 Pohon Bulat Empuk dalam Pot Terakota di sisi kiri & kanan trotoar (VISUAL_STYLE_GUIDE §7)
-		for tree_pos: Vector3 in [Vector3(5.05, 0.0, 2.15), Vector3(2.15, 0.0, 5.05)]:
-			b.add_cylinder(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.0, 0.16, 0.0)), 0.20, 0.15, 0.32, Palette.TERRACOTTA, 10)
-			b.add_cylinder(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.0, 0.48, 0.0)), 0.055, 0.07, 0.44, Palette.CARAMEL, 8)
-			b.add_sphere(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.0, 0.86, 0.0)), Vector3(0.32, 0.28, 0.32), Color("8EC39B"))
-			b.add_sphere(Transform3D(Basis.IDENTITY, tree_pos + Vector3(-0.14, 0.78, 0.12)), Vector3(0.22, 0.20, 0.22), Palette.MINT)
-			b.add_sphere(Transform3D(Basis.IDENTITY, tree_pos + Vector3(0.14, 0.80, -0.10)), Vector3(0.21, 0.19, 0.21), Palette.MINT)
-
-		# Tiang Lampu Jalan Hangat di sudut kanan bengkel
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(1.82, 0.82, 4.76)), 0.035, 0.05, 1.64, Palette.DARK_BROWN, 8)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(1.82, 1.64, 4.62)), Vector3(0.10, 0.06, 0.32), 0.02, Palette.DARK_BROWN)
+		# 9. Tiang Lampu Jalan Hangat di tepi trotoar kanan (x = +2.44, z = -0.28) dengan umpak alas klasik
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(2.44, 0.09, -0.28)), 0.075, 0.095, 0.16, Palette.DARK_BROWN, 8)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(2.44, 0.86, -0.28)), 0.035, 0.05, 1.60, Palette.DARK_BROWN, 8)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(2.30, 1.67, -0.28)), Vector3(0.32, 0.06, 0.09), 0.02, Palette.DARK_BROWN)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(2.18, 1.65, -0.28)), 0.065, 0.095, 0.04, Palette.DARK_BROWN, 10)
 	)
 
 	var inst := MeshInstance3D.new()
 	inst.name = "WorkshopBaseMesh"
 	inst.mesh = base_mesh
 	inst.material_override = Palette.mat_matte()
-	add_child(inst)
+	_workshop_root.add_child(inst)
 
-	# Papan nama toko di puncak sudut bangunan menghadap langsung ke kamera (-135 deg)
-	# dengan kanopi kotak-kotak kecil di atasnya agar tidak pernah terpotong atau tertutupi tombol HUD!
-	var sign_pivot := Node3D.new()
-	sign_pivot.name = "SignPivot"
-	sign_pivot.position = Vector3(4.52, 2.06, 4.52)
-	sign_pivot.rotation_degrees = Vector3(0.0, -135.0, 0.0)
-	add_child(sign_pivot)
+	# Penanda bengkel ikonik Indonesia: Ban Bekas berdiri di trotoar kiri bertuliskan cat putih "TAMBAL" (atas) & "BAN" (bawah)!
+	_sign_pivot = Node3D.new()
+	_sign_pivot.name = "SignPivot"
+	_sign_pivot.position = Vector3(-2.76, 0.448, -0.36)
+	_sign_pivot.rotation_degrees = Vector3(-14.0, 10.0, 0.0)
+	_sign_pivot.scale = Vector3(0.94, 0.94, 0.94)
+	_workshop_root.add_child(_sign_pivot)
 
-	var sign_bg := MeshInstance3D.new()
-	sign_bg.name = "SignBoard"
-	sign_bg.mesh = MeshFactory.get_or_build("sign_board", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(2.30, 0.44, 0.10), 0.03, Palette.DARK_BROWN)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.02)), Vector3(2.16, 0.34, 0.08), 0.02, Palette.CARAMEL)
-		# Kanopi kotak-kotak mini tepat di atas papan nama (VISUAL_STYLE_GUIDE §7)
-		var awning_xform := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(14.0)), Vector3(0.0, 0.27, 0.12))
-		b.add_checker_plane(awning_xform, 2.26, 0.24, 8, 2, Palette.GOLD_CRUST, Palette.FLOUR_WHITE)
-	)
-	sign_bg.material_override = Palette.mat_matte()
-	sign_pivot.add_child(sign_bg)
+	_build_tire_sign_lettering()
 
-	var lbl := Label3D.new()
-	lbl.name = "WorkshopSignLabel"
-	lbl.text = "TAMBAL BAN KILAT"
-	lbl.font = Palette.font_display()
-	lbl.pixel_size = 0.0044
-	lbl.font_size = 42
-	lbl.outline_size = 10
-	lbl.modulate = Palette.BUTTER
-	lbl.outline_modulate = Palette.UI_ESPRESSO
-	lbl.position = Vector3(0.0, 0.0, 0.07)
-	sign_pivot.add_child(lbl)
-
-	# Bohlam lampu interior & lampu jalan emissive
+	# Bohlam lampu jalan emissive + pendar cahaya lembut palsu (tanpa bloom/glow mahal!)
 	var lamp_bulb := MeshInstance3D.new()
-	lamp_bulb.name = "InteriorBulb"
-	lamp_bulb.mesh = MeshFactory.get_or_build("lamp_bulb", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_sphere(Transform3D.IDENTITY, Vector3(0.09, 0.09, 0.09), Palette.LAMP)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-1.53, -0.02, 0.62)), Vector3(0.08, 0.08, 0.08), Palette.LAMP)
+	lamp_bulb.name = "StreetLampBulb"
+	lamp_bulb.mesh = MeshFactory.get_or_build("street_lamp_bulb_v3", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_sphere(Transform3D.IDENTITY, Vector3(0.075, 0.075, 0.075), Palette.LAMP)
 	)
 	lamp_bulb.material_override = Palette.mat_lamp()
-	lamp_bulb.position = Vector3(3.35, 1.56, 4.0)
-	add_child(lamp_bulb)
+	lamp_bulb.position = Vector3(2.18, 1.57, -0.28)
+	_workshop_root.add_child(lamp_bulb)
+
+	_lamp_glow_halo = MeshInstance3D.new()
+	_lamp_glow_halo.name = "StreetLampGlowHalo"
+	_lamp_glow_halo.mesh = MeshFactory.get_glow_disc(16, 0.30, Color("FFD478"), 0.36)
+	_lamp_glow_halo.material_override = Palette.mat_unshaded_alpha()
+	_lamp_glow_halo.position = Vector3(2.18, 1.57, -0.18)
+	_workshop_root.add_child(_lamp_glow_halo)
+
+
+func _build_river_animated_props() -> void:
+	# 8 riak arus putih tipis yang mengalir pelan melintasi sungai + 1 perahu kayu sampan mengapung santai!
+	_river_ripples.clear()
+	_river_ripple_speeds.clear()
+
+	var ripple_mesh: ArrayMesh = MeshFactory.get_or_build("river_ripple_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(0.68, 0.012, 0.075), 0.005, Color("EBF9FA"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.46, 0.0, 0.095)), Vector3(0.28, 0.010, 0.050), 0.004, Color("D7F2F5"))
+	)
+	var ripple_specs: Array[Array] = [
+		[-3.10, -4.15, 0.85, 0.24],
+		[-0.65, -4.65, 1.05, 0.29],
+		[2.15, -4.35, 0.80, 0.25],
+		[-2.40, -5.55, 1.15, 0.34],
+		[0.95, -5.85, 0.95, 0.31],
+		[3.20, -5.30, 0.90, 0.33],
+		[-1.30, -6.75, 1.00, 0.27],
+		[2.05, -7.05, 0.88, 0.23],
+	]
+	for i: int in ripple_specs.size():
+		var sp: Array = ripple_specs[i]
+		var rm := MeshInstance3D.new()
+		rm.name = "RiverRipple_%d" % i
+		rm.mesh = ripple_mesh
+		rm.material_override = Palette.mat_matte()
+		rm.position = Vector3(float(sp[0]), -0.164, float(sp[1]))
+		rm.scale = Vector3(float(sp[2]), 1.0, 1.0)
+		_workshop_root.add_child(rm)
+		_river_ripples.append(rm)
+		_river_ripple_speeds.append(float(sp[3]))
+
+	# Perahu sampan kayu mungil khas sungai Indonesia melaju pelan di jalur sungai belakang atap
+	_river_boat_node = Node3D.new()
+	_river_boat_node.name = "RiverWoodenBoat"
+	_river_boat_x = -1.65
+	_river_boat_node.position = Vector3(_river_boat_x, -0.145, -6.48)
+	_workshop_root.add_child(_river_boat_node)
+
+	var boat_mi := MeshInstance3D.new()
+	boat_mi.mesh = MeshFactory.get_or_build("river_wooden_boat_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		# Lambung sampan kayu karamel + haluan/buritan runcing + bangku papan pinus + dayung & caping!
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.055, 0.0)), Vector3(0.86, 0.13, 0.34), 0.045, Palette.CARAMEL)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.105, 0.0)), Vector3(0.74, 0.05, 0.24), 0.018, Palette.DARK_BROWN)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, 0.38), Vector3(0.45, 0.095, 0.0)), Vector3(0.22, 0.09, 0.22), 0.03, Palette.CARAMEL)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.38), Vector3(-0.45, 0.095, 0.0)), Vector3(0.22, 0.09, 0.22), 0.03, Palette.CARAMEL)
+		# 2 bangku kayu & garis cat biru-krem pinggir perahu
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.14, 0.125, 0.0)), Vector3(0.11, 0.03, 0.30), 0.008, Palette.PINE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.16, 0.125, 0.0)), Vector3(0.11, 0.03, 0.30), 0.008, Palette.PINE)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.085, 0.172)), Vector3(0.72, 0.028, 0.012), Palette.FLOUR_WHITE)
+		# Dayung kayu & topi caping kecil di bangku perahu
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, 1.38), Vector3(0.04, 0.155, -0.08)), 0.012, 0.012, 0.56, Palette.PINE, 6)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.14, 0.175, 0.0)), 0.018, 0.115, 0.075, Palette.CUSTARD, 8)
+		# Jejak riak halus di belakang buritan perahu
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.56, -0.018, 0.0)), Vector3(0.46, 0.008, 0.14), 0.004, Color("E8F8F9"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.88, -0.018, 0.03)), Vector3(0.22, 0.008, 0.08), 0.004, Color("D7F2F5"))
+	)
+	boat_mi.material_override = Palette.mat_matte()
+	_river_boat_node.add_child(boat_mi)
+
+
+func _update_river_animation(delta: float, reduced_motion: bool) -> void:
+	if reduced_motion:
+		return
+	for i: int in _river_ripples.size():
+		var rm: MeshInstance3D = _river_ripples[i]
+		rm.position.x += _river_ripple_speeds[i] * delta
+		if rm.position.x > 4.6:
+			rm.position.x = -4.6
+		rm.position.y = -0.164 + sin(_anim_t * 2.2 + float(i) * 1.1) * 0.003
+	if _river_boat_node != null:
+		_river_boat_x += 0.16 * delta
+		if _river_boat_x > 4.6:
+			_river_boat_x = -4.6
+		_river_boat_node.position.x = _river_boat_x
+		_river_boat_node.position.y = -0.145 + sin(_anim_t * 2.4) * 0.014
+		_river_boat_node.rotation.z = sin(_anim_t * 1.9) * 0.045
+		_river_boat_node.rotation.x = cos(_anim_t * 1.5) * 0.025
 
 
 func _build_prop_shadows() -> void:
-	# Bayangan cakram palsu di bawah seluruh perabot (VISUAL_STYLE_GUIDE §6.2: 24 segmen, alfa 0.42, y=0.006 m)
+	# Bayangan cakram palsu di bawah seluruh perabot + pita kontak AO dinding-lantai (VISUAL_STYLE_GUIDE §6.2)
 	var shadow_specs: Array[Dictionary] = [
-		{"pos": Vector3(3.45, 0.032, 3.72), "r": 0.62}, # Meja kerja
-		{"pos": Vector3(4.28, 0.032, 3.30), "r": 0.46}, # Kompresor
-		{"pos": Vector3(4.56, 0.032, 4.42), "r": 0.48}, # Rak ban
-		{"pos": Vector3(2.85, 0.032, 2.95), "r": 0.28}, # Ember air
-		{"pos": Vector3(4.15, 0.006, 1.55), "r": 0.52}, # Kursi tunggu
-		{"pos": Vector3(3.58, 0.006, 2.12), "r": 0.30}, # Meja Es Teh
-		{"pos": Vector3(5.05, 0.006, 2.15), "r": 0.34}, # Pohon kiri
-		{"pos": Vector3(2.15, 0.006, 5.05), "r": 0.34}, # Pohon kanan
+		{"pos": Vector3(0.62, 0.070, -1.58), "r": 0.64}, # Meja kerja
+		{"pos": Vector3(-0.30, 0.070, -1.78), "r": 0.48}, # Kompresor
+		{"pos": Vector3(-1.18, 0.070, -1.85), "r": 0.46}, # Rak ban
+		{"pos": Vector3(-1.34, 0.070, -1.34), "r": 0.26}, # Tumpukan ban serep
+		{"pos": Vector3(1.30, 0.070, -0.94), "r": 0.28}, # Ember air
+		{"pos": Vector3(-2.76, 0.025, -0.36), "r": 0.44}, # Plang ban bekas trotoar kiri
+		{"pos": Vector3(-2.66, 0.025, -1.42), "r": 0.36}, # Pohon kiri
+		{"pos": Vector3(2.66, 0.025, -1.42), "r": 0.36}, # Pohon kanan
+		{"pos": Vector3(2.44, 0.025, -0.28), "r": 0.20}, # Tiang lampu jalan
 	]
 	var holder := Node3D.new()
 	holder.name = "PropShadows"
-	add_child(holder)
+	_workshop_root.add_child(holder)
 	for i: int in shadow_specs.size():
 		var sp: Dictionary = shadow_specs[i]
 		var sm := MeshInstance3D.new()
@@ -289,66 +652,759 @@ func _build_prop_shadows() -> void:
 		sm.position = sp["pos"] as Vector3
 		holder.add_child(sm)
 
+	# Pita bayangan kontak halus (contact AO) di dasar dinding belakang & samping agar bengkel terasa menapak kokoh
+	var ao_back := MeshInstance3D.new()
+	ao_back.name = "WallContactAO_Back"
+	ao_back.mesh = MeshFactory.get_ao_strip(3.22, 0.32, 0.28)
+	ao_back.material_override = Palette.mat_unshaded_alpha()
+	ao_back.position = Vector3(0.0, 0.071, -2.28)
+	holder.add_child(ao_back)
+
+	var ao_left := MeshInstance3D.new()
+	ao_left.name = "WallContactAO_Left"
+	ao_left.mesh = MeshFactory.get_ao_strip(1.74, 0.26, 0.25)
+	ao_left.material_override = Palette.mat_unshaded_alpha()
+	ao_left.position = Vector3(-1.58, 0.071, -1.46)
+	ao_left.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	holder.add_child(ao_left)
+
+	var ao_right := MeshInstance3D.new()
+	ao_right.name = "WallContactAO_Right"
+	ao_right.mesh = MeshFactory.get_ao_strip(1.74, 0.26, 0.25)
+	ao_right.material_override = Palette.mat_unshaded_alpha()
+	ao_right.position = Vector3(1.58, 0.071, -1.46)
+	ao_right.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	holder.add_child(ao_right)
+
+	var ao_front := MeshInstance3D.new()
+	ao_front.name = "WallContactAO_Front"
+	ao_front.mesh = MeshFactory.get_ao_strip(3.40, 0.22, 0.22)
+	ao_front.material_override = Palette.mat_unshaded_alpha()
+	ao_front.position = Vector3(0.0, 0.025, -0.52)
+	holder.add_child(ao_front)
+
 
 func _build_tent_variants() -> void:
+	# 7 Varian Atap Seng / Kanopi Bergaris Cutaway yang Rapi (TANPA PAPAN CATUR!)
 	_tent_holder = Node3D.new()
 	_tent_holder.name = "TentHolder"
-	add_child(_tent_holder)
+	_workshop_root.add_child(_tent_holder)
 
-	for tent_id: String in ["tent_default", "tent_pecel", "tent_baja", "tent_sultan"]:
-		var col_a: Color = Palette.TENT_BLUE
-		var col_b: Color = Palette.TENT_BLUE_ALT
-		var pole_col: Color = Palette.STEEL_GRAY
+	var tent_ids: Array[String] = [
+		"tent_default",
+		"tent_emerald",
+		"tent_pecel",
+		"tent_baja",
+		"tent_retro",
+		"tent_sultan",
+		"tent_balap",
+	]
+	for tent_id: String in tent_ids:
+		var col_main: Color = Palette.TENT_BLUE
+		var col_rib: Color = Color("3B6A8F")
 		var trim_col: Color = Palette.CARAMEL
+		var valance_col: Color = Color("3B6A8F")
 		var has_crown: bool = false
+		var has_mini_trophy: bool = false
+		var is_retro: bool = false
+		var is_racing: bool = false
 		match tent_id:
+			"tent_emerald":
+				col_main = Palette.TENT_EMERALD
+				col_rib = Palette.TENT_EMERALD_ALT
+				trim_col = Palette.PINE
+				valance_col = Color("3E7350")
 			"tent_pecel":
-				col_a = Palette.TENT_PECEL_ORANGE
-				col_b = Palette.TENT_PECEL_YELLOW
-				pole_col = Palette.PINE
+				col_main = Palette.TENT_PECEL_ORANGE
+				col_rib = Palette.TENT_PECEL_YELLOW
 				trim_col = Palette.GOLD_CRUST
+				valance_col = Palette.TENT_PECEL_YELLOW
 			"tent_baja":
-				col_a = Palette.TENT_BAJA_RED
-				col_b = Palette.TENT_BAJA_TRIM
-				pole_col = Palette.STEEL_GRAY
-				trim_col = Palette.DARK_BROWN
+				col_main = Palette.TENT_BAJA_RED
+				col_rib = Color("A3352B")
+				trim_col = Palette.STEEL_GRAY
+				valance_col = Palette.STEEL_GRAY
+			"tent_retro":
+				col_main = Palette.TENT_RETRO_MINT
+				col_rib = Palette.TENT_RETRO_CORAL
+				trim_col = Palette.FLOUR_WHITE
+				valance_col = Palette.TENT_RETRO_CORAL
+				is_retro = true
 			"tent_sultan":
-				col_a = Palette.TENT_SULTAN_DARK
-				col_b = Palette.TENT_SULTAN_GOLD
-				pole_col = Palette.ACCENT_GOLD
+				col_main = Palette.TENT_SULTAN_DARK
+				col_rib = Palette.TENT_SULTAN_GOLD
 				trim_col = Palette.ACCENT_GOLD
+				valance_col = Palette.ACCENT_GOLD
 				has_crown = true
+			"tent_balap":
+				col_main = Palette.TENT_BALAP_RED
+				col_rib = Color("9A2620")
+				trim_col = Palette.TENT_BALAP_CREAM
+				valance_col = Palette.ACCENT_GOLD
+				has_mini_trophy = true
+				is_racing = true
 
-		var mesh: ArrayMesh = MeshFactory.get_or_build("mesh_" + tent_id, func(b: MeshFactory.MeshBuilder) -> void:
-			for px: float in [2.32, 4.22]:
-				for pz: float in [2.68, 4.38]:
-					b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(px, 0.72, pz)), 0.035, 0.04, 1.44, pole_col, 8)
-					b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(px, 0.06, pz)), Vector3(0.12, 0.08, 0.12), 0.02, trim_col)
-			var roof_basis := Basis(Vector3(1.0, 0.0, -1.0).normalized(), deg_to_rad(13.0))
-			b.add_rounded_slab(Transform3D(roof_basis, Vector3(3.26, 1.48, 3.54)), Vector3(2.28, 0.09, 2.08), 0.03, col_a)
-			b.add_checker_plane(Transform3D(roof_basis, Vector3(3.26, 1.53, 3.54)), 2.14, 1.94, 6, 5, col_a, col_b)
-			# Rumbai/valance depan kanopi agar tampak empuk seperti toko roti Crumbtown
-			b.add_rounded_slab(Transform3D(roof_basis, Vector3(2.60, 1.39, 2.88)), Vector3(2.26, 0.10, 0.08), 0.025, trim_col)
+		var mesh: ArrayMesh = MeshFactory.get_or_build("mesh_roof_v4_" + tent_id, func(b: MeshFactory.MeshBuilder) -> void:
+			var roof_tilt := Basis(Vector3.RIGHT, deg_to_rad(13.0))
+			var roof_center := Vector3(0.0, 2.11, -2.01)
+			b.add_rounded_slab(Transform3D(roof_tilt, roof_center + Vector3(0.0, -0.055, 0.0)), Vector3(3.72, 0.05, 1.06), 0.015, Palette.DARK_BROWN)
+			b.add_rounded_slab(Transform3D(roof_tilt, roof_center), Vector3(3.78, 0.08, 1.12), 0.025, col_main)
+			for rib_i: int in range(-6, 7):
+				var rx: float = float(rib_i) * 0.28
+				var r_col: Color = col_rib
+				if is_retro:
+					var m3: int = posmod(rib_i, 3)
+					r_col = Palette.TENT_RETRO_CORAL if m3 == 0 else (Palette.FLOUR_WHITE if m3 == 1 else Palette.CUSTARD)
+				elif is_racing:
+					if absi(rib_i) == 1:
+						r_col = Palette.TENT_BALAP_CREAM
+					elif absi(rib_i) == 2:
+						r_col = Palette.ACCENT_GOLD
+				b.add_rounded_slab(
+					Transform3D(roof_tilt, roof_center + Vector3(rx, 0.048, 0.0)),
+					Vector3(0.10, 0.032, 1.08), 0.012, r_col
+				)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.96, -1.46)), Vector3(3.80, 0.11, 0.08), 0.02, trim_col)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.88, -1.45)), Vector3(3.76, 0.05, 0.06), 0.015, valance_col)
+
 			if has_crown:
-				b.add_rounded_slab(Transform3D(roof_basis, Vector3(3.26, 1.62, 3.54)), Vector3(0.72, 0.16, 0.28), 0.035, Palette.ACCENT_GOLD)
-				b.add_sphere(Transform3D(roof_basis, Vector3(3.26, 1.75, 3.54)), Vector3(0.10, 0.10, 0.10), Palette.ACCENT_GOLD)
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 2.04, -1.45)), Vector3(0.68, 0.10, 0.10), 0.025, Palette.ACCENT_GOLD)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 2.13, -1.45)), Vector3(0.075, 0.075, 0.075), Palette.ACCENT_GOLD)
+			elif has_mini_trophy:
+				# Plakat & piala balap mini di bibir tengah fascia atap
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 2.02, -1.45)), Vector3(0.42, 0.06, 0.10), 0.015, Palette.DARK_BROWN)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 2.10, -1.45)), 0.03, 0.05, 0.08, Palette.ACCENT_GOLD, 8)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 2.18, -1.45)), 0.085, 0.055, 0.10, Palette.ACCENT_GOLD, 10)
 		)
 		var mi := MeshInstance3D.new()
 		mi.name = tent_id
 		mi.mesh = mesh
-		mi.material_override = Palette.mat_metal() if tent_id == "tent_sultan" else Palette.mat_matte()
+		mi.material_override = Palette.mat_metal() if (tent_id == "tent_sultan" or tent_id == "tent_balap") else Palette.mat_matte()
 		mi.visible = false
 		_tent_holder.add_child(mi)
 		_tent_meshes[tent_id] = mi
 
 
+func _build_rolling_door() -> void:
+	# Kotak gulungan rolling door di bawah lis atap (terpasang permanen di belakang bendera & lampu kafe)
+	_rolling_door_hood_mi = MeshInstance3D.new()
+	_rolling_door_hood_mi.name = "RollingDoorHood"
+	_rolling_door_hood_mi.mesh = MeshFactory.get_or_build("workshop_rolling_door_hood_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.86, -1.56)), Vector3(3.36, 0.14, 0.18), 0.025, Color("566670"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.80, -1.48)), Vector3(3.38, 0.04, 0.06), 0.01, Color("3D4850"))
+		for sx: float in [-1.62, 1.62]:
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(sx, 1.86, -1.56)), Vector3(0.10, 0.16, 0.21), Color("3D4850"))
+	)
+	_rolling_door_hood_mi.material_override = Palette.mat_matte()
+	_workshop_root.add_child(_rolling_door_hood_mi)
+
+	# Pivot daun rolling door di tepi atas (y = 0 atas -> y = -ROLLING_DOOR_LENGTH ambang lantai)
+	_rolling_door_pivot = Node3D.new()
+	_rolling_door_pivot.name = "RollingDoorPivot"
+	_rolling_door_pivot.position = ROLLING_DOOR_TOP_POS
+	_rolling_door_pivot.rotation = Vector3(ROLLING_DOOR_TILT_RAD, 0.0, 0.0)
+	_workshop_root.add_child(_rolling_door_pivot)
+
+	# Rel besi pemandu kiri & kanan (tampak saat pintu menutup/bergerak, tersembunyi rapi saat terbuka penuh)
+	_rolling_door_rails_mi = MeshInstance3D.new()
+	_rolling_door_rails_mi.name = "RollingDoorRails"
+	_rolling_door_rails_mi.mesh = MeshFactory.get_or_build("workshop_rolling_door_rails_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		for sx: float in [-1.61, 1.61]:
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(sx, -ROLLING_DOOR_LENGTH * 0.5, 0.0)), Vector3(0.09, ROLLING_DOOR_LENGTH, 0.085), 0.015, Color("445058"))
+	)
+	_rolling_door_rails_mi.material_override = Palette.mat_matte()
+	_rolling_door_pivot.add_child(_rolling_door_rails_mi)
+
+	# Daun bilah besi bergelombang (13 bilah horizontal hangat yang tergulung ke atas melalui scale.y)
+	_rolling_door_slats_mi = MeshInstance3D.new()
+	_rolling_door_slats_mi.name = "RollingDoorSlats"
+	_rolling_door_slats_mi.mesh = MeshFactory.get_or_build("workshop_rolling_door_slats_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		var slat_count: int = 13
+		var slat_span: float = ROLLING_DOOR_LENGTH - 0.11
+		var slat_h: float = slat_span / float(slat_count)
+		# Pelat dasar tipis agar tidak pernah ada celah tembus pandang antar bilah
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -slat_span * 0.5, -0.015)), Vector3(3.16, slat_span, 0.025), Color("6B7D86"))
+		for i: int in slat_count:
+			var cy: float = -(float(i) + 0.5) * slat_h
+			var slat_col: Color = Color("B8C8CE") if (i % 2 == 0) else Color("A7B8BF")
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, cy, 0.012)), Vector3(3.14, slat_h * 0.84, 0.042), 0.010, slat_col)
+			# Alur bayangan tipis antar bilah
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, cy - slat_h * 0.45, 0.024)), Vector3(3.12, 0.014, 0.016), Color("6A7B84"))
+		# Lis tepi kiri & kanan daun rolling door
+		for sx: float in [-1.54, 1.54]:
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(sx, -slat_span * 0.5, 0.025)), Vector3(0.055, slat_span, 0.032), Color("7F929B"))
+	)
+	_rolling_door_slats_mi.material_override = Palette.mat_matte()
+	_rolling_door_pivot.add_child(_rolling_door_slats_mi)
+
+	# Palang bawah kaku + gagang tarik kembar + gembok kuningan emas (tidak ikut gepeng saat digulung!)
+	_rolling_door_bottom_bar = Node3D.new()
+	_rolling_door_bottom_bar.name = "RollingDoorBottomBar"
+	_rolling_door_pivot.add_child(_rolling_door_bottom_bar)
+
+	var bar_mi := MeshInstance3D.new()
+	bar_mi.mesh = MeshFactory.get_or_build("workshop_rolling_door_bar_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.015)), Vector3(3.18, 0.115, 0.075), 0.018, Color("4D5B63"))
+		# 2 gagang tarik krom di kiri & kanan bawah
+		for hx: float in [-0.88, 0.88]:
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(hx, 0.005, 0.065)), Vector3(0.30, 0.032, 0.028), 0.008, Palette.CHROME_WARM)
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(hx - 0.12, 0.005, 0.048)), Vector3(0.032, 0.030, 0.035), Palette.STEEL_GRAY)
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(hx + 0.12, 0.005, 0.048)), Vector3(0.032, 0.030, 0.035), Palette.STEEL_GRAY)
+		# Dudukan kait kunci tengah
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.010, 0.058)), Vector3(0.16, 0.085, 0.030), 0.010, Color("38434A"))
+	)
+	bar_mi.material_override = Palette.mat_matte()
+	_rolling_door_bottom_bar.add_child(bar_mi)
+
+	var padlock_mi := MeshInstance3D.new()
+	padlock_mi.mesh = MeshFactory.get_or_build("workshop_rolling_door_padlock_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		# Badan gembok emas + lengkung pengait krom
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.045, 0.085)), Vector3(0.115, 0.110, 0.050), 0.016, Palette.ACCENT_GOLD)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.045, 0.112)), Vector3(0.022, 0.044, 0.008), Palette.DARK_BROWN)
+		b.add_torus(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.012, 0.085)), 0.024, 0.046, Palette.CHROME_WARM)
+	)
+	padlock_mi.material_override = Palette.mat_metal()
+	_rolling_door_bottom_bar.add_child(padlock_mi)
+
+	# Plang gantung mungil "TUTUP" di tengah daun rolling door saat bengkel tutup
+	_rolling_door_sign_node = Node3D.new()
+	_rolling_door_sign_node.name = "RollingDoorClosedSign"
+	_rolling_door_sign_node.position = Vector3(0.0, -0.88, 0.055)
+	_rolling_door_pivot.add_child(_rolling_door_sign_node)
+
+	var sign_board := MeshInstance3D.new()
+	sign_board.mesh = MeshFactory.get_or_build("workshop_rolling_door_sign_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.0)), Vector3(0.92, 0.34, 0.036), 0.014, Palette.FLOUR_WHITE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.012)), Vector3(0.84, 0.26, 0.028), 0.010, Palette.UI_CORAL)
+		# Tali gantungan V & paku di atas papan
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -0.52), Vector3(-0.10, 0.23, 0.0)), 0.010, 0.010, 0.20, Palette.DARK_BROWN, 6)
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, 0.52), Vector3(0.10, 0.23, 0.0)), 0.010, 0.010, 0.20, Palette.DARK_BROWN, 6)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.31, 0.01)), Vector3(0.026, 0.026, 0.022), Palette.ACCENT_GOLD)
+	)
+	sign_board.material_override = Palette.mat_matte()
+	_rolling_door_sign_node.add_child(sign_board)
+
+	var closed_lbl := Label3D.new()
+	closed_lbl.name = "ClosedSignLabel"
+	closed_lbl.text = "TUTUP"
+	closed_lbl.font = Palette.font_display()
+	closed_lbl.pixel_size = 0.0042
+	closed_lbl.font_size = 46
+	closed_lbl.outline_size = 6
+	closed_lbl.modulate = Palette.FLOUR_WHITE
+	closed_lbl.outline_modulate = Palette.UI_ESPRESSO
+	closed_lbl.position = Vector3(0.0, 0.0, 0.034)
+	_rolling_door_sign_node.add_child(closed_lbl)
+
+	_apply_rolling_door_pose()
+
+
+func set_rolling_door_closed(closed: bool, instant: bool = false) -> void:
+	_rolling_door_target_t = 1.0 if closed else 0.0
+	if instant or (GameManager != null and GameManager.is_reduced_motion()):
+		_rolling_door_closed_t = _rolling_door_target_t
+		_apply_rolling_door_pose()
+
+
+func is_rolling_door_closed() -> bool:
+	return _rolling_door_target_t >= 0.5
+
+
+func _apply_rolling_door_pose() -> void:
+	var t: float = clampf(_rolling_door_closed_t, 0.0, 1.0)
+	var is_open_fully: bool = t <= 0.005
+	if _rolling_door_rails_mi != null:
+		_rolling_door_rails_mi.visible = not is_open_fully
+	if _rolling_door_slats_mi != null:
+		_rolling_door_slats_mi.visible = not is_open_fully
+		_rolling_door_slats_mi.scale = Vector3(1.0, maxf(0.001, t), 1.0)
+	if _rolling_door_bottom_bar != null:
+		_rolling_door_bottom_bar.visible = not is_open_fully
+		_rolling_door_bottom_bar.position = Vector3(0.0, -(ROLLING_DOOR_LENGTH - 0.055) * t, 0.0)
+	if _rolling_door_sign_node != null:
+		_rolling_door_sign_node.visible = t > 0.62
+		if _rolling_door_sign_node.visible:
+			var s_vis: float = clampf((t - 0.62) / 0.38, 0.0, 1.0)
+			_rolling_door_sign_node.scale = Vector3(s_vis, s_vis, 1.0)
+			_rolling_door_sign_node.position = Vector3(0.0, -0.88 * t, 0.055)
+
+
+func _update_rolling_door(delta: float, reduced_motion: bool) -> void:
+	if is_equal_approx(_rolling_door_closed_t, _rolling_door_target_t):
+		if _rolling_door_sign_node != null and _rolling_door_sign_node.visible and not reduced_motion:
+			_rolling_door_sign_node.rotation.z = sin(_anim_t * 2.1) * 0.035
+		return
+	if reduced_motion:
+		_rolling_door_closed_t = _rolling_door_target_t
+	else:
+		_rolling_door_closed_t = move_toward(_rolling_door_closed_t, _rolling_door_target_t, delta * 2.6)
+	_apply_rolling_door_pose()
+
+
+func _build_tire_sign_lettering() -> void:
+	# Tulisan cat kuas putih melengkung khas ban bekas tambal ban Indonesia: "TAMBAL" di atas, "BAN" di bawah.
+	_sign_labels.clear()
+	var r_text: float = 0.330
+	var z_face: float = 0.146
+	var disp_font: Font = Palette.font_display()
+
+	var top_letters: Array[String] = ["T", "A", "M", "B", "A", "L"]
+	var top_angles_deg: Array[float] = [68.0, 41.0, 14.0, -14.0, -41.0, -68.0]
+	var top_wobble: Array[float] = [2.2, -1.8, 1.4, -2.0, 1.6, -2.2]
+	for i: int in top_letters.size():
+		var ang: float = deg_to_rad(top_angles_deg[i])
+		var lbl := Label3D.new()
+		lbl.name = "TireSignTop_%d" % i
+		lbl.text = top_letters[i]
+		lbl.font = disp_font
+		lbl.pixel_size = 0.0038
+		lbl.font_size = 48
+		lbl.outline_size = 7
+		lbl.modulate = Color("F7F4EC")
+		lbl.outline_modulate = Color("1E1A18")
+		lbl.position = Vector3(-sin(ang) * r_text, cos(ang) * r_text, z_face)
+		lbl.rotation.z = ang + deg_to_rad(top_wobble[i])
+		_sign_pivot.add_child(lbl)
+		_sign_labels.append(lbl)
+
+	var bot_letters: Array[String] = ["B", "A", "N"]
+	var bot_angles_deg: Array[float] = [-35.0, 0.0, 35.0]
+	var bot_wobble: Array[float] = [-2.0, 1.5, 2.2]
+	for j: int in bot_letters.size():
+		var ang_b: float = deg_to_rad(bot_angles_deg[j])
+		var lbl_b := Label3D.new()
+		lbl_b.name = "TireSignBot_%d" % j
+		lbl_b.text = bot_letters[j]
+		lbl_b.font = disp_font
+		lbl_b.pixel_size = 0.0040
+		lbl_b.font_size = 50
+		lbl_b.outline_size = 7
+		lbl_b.modulate = Color("F7F4EC")
+		lbl_b.outline_modulate = Color("1E1A18")
+		lbl_b.position = Vector3(sin(ang_b) * r_text, -cos(ang_b) * r_text, z_face)
+		lbl_b.rotation.z = ang_b + deg_to_rad(bot_wobble[j])
+		_sign_pivot.add_child(lbl_b)
+		_sign_labels.append(lbl_b)
+
+	# Titik cat kuas kecil di kiri & kanan dinding ban sebagai pemisah TAMBAL • BAN
+	for side_s: float in [-1.0, 1.0]:
+		var dot_l := Label3D.new()
+		dot_l.name = "TireSignDot_%s" % ("L" if side_s < 0.0 else "R")
+		dot_l.text = "•"
+		dot_l.font = disp_font
+		dot_l.pixel_size = 0.0036
+		dot_l.font_size = 36
+		dot_l.outline_size = 5
+		dot_l.modulate = Color("F7F4EC")
+		dot_l.outline_modulate = Color("1E1A18")
+		dot_l.position = Vector3(side_s * (r_text + 0.004), -0.04, z_face)
+		_sign_pivot.add_child(dot_l)
+		_sign_labels.append(dot_l)
+
+
+static func _append_used_tire_sign_mesh(
+	b: MeshFactory.MeshBuilder,
+	rubber_outer: Color,
+	sidewall_col: Color,
+	inner_col: Color,
+	stand_col: Color,
+	whitewall_col: Color = Color(0, 0, 0, 0)
+) -> void:
+	# Profil ban bekas realistis berdiri di trotoar (putar +90 deg X agar sisi depan +Y menghadap +Z ke kamera)
+	var tire_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
+	var profile := PackedVector2Array([
+		Vector2(0.450, -0.112),
+		Vector2(0.475, -0.062),
+		Vector2(0.475, 0.062),
+		Vector2(0.450, 0.112),
+		Vector2(0.405, 0.132),
+		Vector2(0.258, 0.132),
+		Vector2(0.212, 0.106),
+		Vector2(0.195, 0.062),
+		Vector2(0.195, -0.062),
+		Vector2(0.212, -0.106),
+		Vector2(0.258, -0.126),
+		Vector2(0.405, -0.126),
+		Vector2(0.450, -0.112),
+	])
+	var has_ww: bool = whitewall_col.a > 0.1
+	var rim_front_col: Color = whitewall_col if has_ww else inner_col
+	var seg_cols := PackedColorArray([
+		rubber_outer,
+		rubber_outer,
+		rubber_outer,
+		rubber_outer,
+		sidewall_col,
+		rim_front_col,
+		inner_col,
+		inner_col,
+		inner_col,
+		inner_col,
+		sidewall_col,
+		rubber_outer,
+	])
+	b.add_lathe(tire_xf, profile, seg_cols, 24)
+
+	# 18 blok kembang ban (tread lugs) di sekeliling luar agar siluet ban bekas langsung kentara
+	var lug_col: Color = rubber_outer.darkened(0.14)
+	for t_i: int in 18:
+		var ang: float = TAU * float(t_i) / 18.0
+		var lug_pos := Vector3(cos(ang) * 0.478, sin(ang) * 0.478, 0.0)
+		var lug_basis := Basis(Vector3.BACK, ang)
+		b.add_rounded_slab(Transform3D(lug_basis, lug_pos), Vector3(0.036, 0.070, 0.205), 0.008, lug_col)
+
+	# Ganjalan rendah ringkas di kiri-kanan dasar ban agar menapak mantap di trotoar tanpa menutupi siluet bulat ban
+	b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.468, -0.01)), Vector3(0.38, 0.036, 0.23), 0.010, stand_col)
+	b.add_rounded_slab(Transform3D(Basis(Vector3.BACK, deg_to_rad(-28.0)), Vector3(-0.19, -0.440, 0.0)), Vector3(0.085, 0.056, 0.19), 0.010, stand_col.lightened(0.06))
+	b.add_rounded_slab(Transform3D(Basis(Vector3.BACK, deg_to_rad(28.0)), Vector3(0.19, -0.440, 0.0)), Vector3(0.085, 0.056, 0.19), 0.010, stand_col.lightened(0.06))
+
+
+func _build_sign_variants() -> void:
+	# 4 Varian Penanda Ban Bekas "TAMBAL BAN" di trotoar kiri (_sign_pivot)
+	if _sign_pivot == null:
+		return
+
+	# 1. Ban Bekas Klasik (Default — persis ban bekas pinggir jalan Indonesia!)
+	var s_wood := MeshInstance3D.new()
+	s_wood.name = "sign_wood"
+	s_wood.mesh = MeshFactory.get_or_build("sign_tire_classic_v8", func(b: MeshFactory.MeshBuilder) -> void:
+		_append_used_tire_sign_mesh(
+			b,
+			Color("2A2523"),
+			Color("38312E"),
+			Color("1E1A18"),
+			Palette.CURB_DARK
+		)
+	)
+	s_wood.material_override = Palette.mat_matte()
+	s_wood.visible = false
+	_sign_pivot.add_child(s_wood)
+	_sign_nodes["sign_wood"] = s_wood
+
+	# 2. Ban Retro Whitewall (lis putih klasik + cincin enamel biru & paku krom)
+	var s_retro := MeshInstance3D.new()
+	s_retro.name = "sign_retro"
+	s_retro.mesh = MeshFactory.get_or_build("sign_tire_retro_v8", func(b: MeshFactory.MeshBuilder) -> void:
+		_append_used_tire_sign_mesh(
+			b,
+			Color("2B2624"),
+			Color("354A61"),
+			Color("1D2A38"),
+			Palette.STEEL_GRAY,
+			Palette.FLOUR_WHITE
+		)
+		for k: int in 4:
+			var a: float = PI * 0.25 + float(k) * PI * 0.5
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(cos(a) * 0.236, sin(a) * 0.236, 0.136)), Vector3(0.022, 0.022, 0.016), Palette.CHROME_WARM)
+	)
+	s_retro.material_override = Palette.mat_matte()
+	s_retro.visible = false
+	_sign_pivot.add_child(s_retro)
+	_sign_nodes["sign_retro"] = s_retro
+
+	# 3. Ban Neon Nyala (ban gelap + cincin neon amber berpendar di lubang ban + 2 bohlam samping)
+	var s_neon := Node3D.new()
+	s_neon.name = "sign_neon"
+	s_neon.visible = false
+	_sign_pivot.add_child(s_neon)
+	var neon_body := MeshInstance3D.new()
+	neon_body.mesh = MeshFactory.get_or_build("sign_tire_neon_body_v8", func(b: MeshFactory.MeshBuilder) -> void:
+		_append_used_tire_sign_mesh(
+			b,
+			Color("221E1C"),
+			Color("322824"),
+			Color("1B1614"),
+			Palette.TENT_SULTAN_DARK
+		)
+	)
+	neon_body.material_override = Palette.mat_matte()
+	s_neon.add_child(neon_body)
+	var neon_glow := MeshInstance3D.new()
+	neon_glow.mesh = MeshFactory.get_or_build("sign_tire_neon_glow_v8", func(b: MeshFactory.MeshBuilder) -> void:
+		var ring_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.136))
+		b.add_torus(ring_xf, 0.204, 0.238, Palette.LAMP)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.485, 0.0, 0.05)), Vector3(0.052, 0.052, 0.045), Palette.LAMP)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.485, 0.0, 0.05)), Vector3(0.052, 0.052, 0.045), Palette.LAMP)
+	)
+	neon_glow.material_override = Palette.mat_lamp()
+	s_neon.add_child(neon_glow)
+	_sign_nodes["sign_neon"] = s_neon
+
+	# 4. Ban Emas Sultan (ban hitam legam + cincin velg emas metalik + mahkota emas di puncak ban)
+	var s_sultan := Node3D.new()
+	s_sultan.name = "sign_sultan"
+	s_sultan.visible = false
+	_sign_pivot.add_child(s_sultan)
+	var sul_bg := MeshInstance3D.new()
+	sul_bg.mesh = MeshFactory.get_or_build("sign_tire_sultan_bg_v8", func(b: MeshFactory.MeshBuilder) -> void:
+		_append_used_tire_sign_mesh(
+			b,
+			Color("1D1A18"),
+			Color("2A2421"),
+			Color("151210"),
+			Palette.TENT_SULTAN_DARK
+		)
+	)
+	sul_bg.material_override = Palette.mat_matte()
+	s_sultan.add_child(sul_bg)
+	var sul_gold := MeshInstance3D.new()
+	sul_gold.mesh = MeshFactory.get_or_build("sign_tire_sultan_gold_v8", func(b: MeshFactory.MeshBuilder) -> void:
+		var ring_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.136))
+		b.add_torus(ring_xf, 0.202, 0.240, Palette.ACCENT_GOLD)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.485, 0.0, 0.05)), Vector3(0.050, 0.050, 0.04), Palette.ACCENT_GOLD)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.485, 0.0, 0.05)), Vector3(0.050, 0.050, 0.04), Palette.ACCENT_GOLD)
+		# Mahkota mini di puncak ban
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.52, 0.0)), Vector3(0.30, 0.072, 0.09), 0.015, Palette.ACCENT_GOLD)
+		for cx: float in [-0.105, 0.0, 0.105]:
+			var h_spike: float = 0.090 if absf(cx) < 0.01 else 0.068
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(cx, 0.55 + h_spike * 0.5, 0.0)), 0.008, 0.030, h_spike, Palette.ACCENT_GOLD, 6)
+	)
+	sul_gold.material_override = Palette.mat_metal()
+	s_sultan.add_child(sul_gold)
+	_sign_nodes["sign_sultan"] = s_sultan
+
+
+func _build_decor_variants() -> void:
+	# 5 Varian Hiasan Bengkel & Trotoar (decor_none + 4 dekorasi 3D meriah tanpa menutupi interior/kendaraan!)
+	_decor_holder = Node3D.new()
+	_decor_holder.name = "DecorHolder"
+	_workshop_root.add_child(_decor_holder)
+
+	# 1. Bendera Rumbai Warna-Warni (di bawah lis depan atap, bebas halangan jendela & pegboard)
+	var d_pennant := MeshInstance3D.new()
+	d_pennant.name = "decor_pennant"
+	d_pennant.mesh = MeshFactory.get_or_build("decor_pennant_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.855, -1.45)), Vector3(3.48, 0.018, 0.018), Palette.DARK_BROWN)
+		var flag_cols: Array[Color] = [
+			Palette.TENT_BAJA_RED,
+			Palette.BUTTER,
+			Palette.TENT_BLUE,
+			Palette.TENT_PECEL_ORANGE,
+			Palette.TENT_RETRO_MINT,
+		]
+		for f_i: int in 11:
+			var t: float = float(f_i) / 10.0
+			var fx: float = lerpf(-1.55, 1.55, t)
+			var sag: float = -sin(t * PI) * 0.055
+			var col: Color = flag_cols[f_i % flag_cols.size()]
+			b.add_rounded_slab(
+				Transform3D(Basis(Vector3.FORWARD, PI * 0.25), Vector3(fx, 1.805 + sag, -1.45)),
+				Vector3(0.11, 0.11, 0.022), 0.01, col
+			)
+	)
+	d_pennant.material_override = Palette.mat_matte()
+	d_pennant.visible = false
+	_decor_holder.add_child(d_pennant)
+	_decor_nodes["decor_pennant"] = d_pennant
+
+	# 2. Rak Bensin Eceran Botolan (khas pinggir jalan Indonesia di trotoar kiri x = -2.06, z = -1.00)
+	var d_bensin := Node3D.new()
+	d_bensin.name = "decor_bensin"
+	d_bensin.visible = false
+	_decor_holder.add_child(d_bensin)
+	var bensin_shadow := MeshInstance3D.new()
+	bensin_shadow.mesh = MeshFactory.get_shadow_disc(16, 0.36, 0.36)
+	bensin_shadow.material_override = Palette.mat_unshaded_alpha()
+	bensin_shadow.position = Vector3(-2.06, 0.026, -1.00)
+	d_bensin.add_child(bensin_shadow)
+	var bensin_mi := MeshInstance3D.new()
+	bensin_mi.mesh = MeshFactory.get_or_build("decor_bensin_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		var ox: float = -2.06
+		var oz: float = -1.00
+		# Rangka rak kayu 2 tingkat
+		for lx: float in [-0.24, 0.24]:
+			for lz: float in [-0.14, 0.14]:
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ox + lx, 0.34, oz + lz)), 0.022, 0.022, 0.66, Palette.CARAMEL, 8)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(ox, 0.16, oz)), Vector3(0.56, 0.04, 0.34), 0.01, Palette.PINE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(ox, 0.44, oz)), Vector3(0.56, 0.04, 0.34), 0.01, Palette.PINE)
+		# Papan kepala rak merah-kuning khas bensin eceran
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(ox, 0.72, oz - 0.10)), Vector3(0.58, 0.14, 0.045), 0.015, Palette.TENT_BAJA_RED)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(ox, 0.72, oz - 0.075)), Vector3(0.46, 0.06, 0.02), 0.008, Palette.BUTTER)
+		# 6 botol kaca bensin amber dengan tutup merah (3 di rak bawah, 3 di rak atas)
+		for row_y: float in [0.27, 0.55]:
+			for b_i: int in 3:
+				var bx: float = ox - 0.15 + float(b_i) * 0.15
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(bx, row_y, oz + 0.02)), 0.044, 0.046, 0.16, Palette.BENSIN_AMBER, 8)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(bx, row_y + 0.10, oz + 0.02)), 0.018, 0.026, 0.06, Palette.FLOUR_WHITE, 8)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(bx, row_y + 0.135, oz + 0.02)), 0.022, 0.022, 0.025, Palette.TENT_BAJA_RED, 8)
+		# Corong bensin merah di sisi kanan rak atas
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ox + 0.25, 0.52, oz + 0.06)), 0.055, 0.014, 0.11, Palette.TENT_BAJA_RED, 8)
+	)
+	bensin_mi.material_override = Palette.mat_matte()
+	d_bensin.add_child(bensin_mi)
+	_decor_nodes["decor_bensin"] = d_bensin
+
+	# 3. Gerobak Warkop Mini (kios kopi & toples kerupuk di trotoar kiri x = -2.10, z = -0.96)
+	var d_coffee := Node3D.new()
+	d_coffee.name = "decor_coffee"
+	d_coffee.visible = false
+	_decor_holder.add_child(d_coffee)
+	var cof_shadow := MeshInstance3D.new()
+	cof_shadow.mesh = MeshFactory.get_shadow_disc(16, 0.42, 0.36)
+	cof_shadow.material_override = Palette.mat_unshaded_alpha()
+	cof_shadow.position = Vector3(-2.10, 0.026, -0.96)
+	d_coffee.add_child(cof_shadow)
+	var cof_mi := MeshInstance3D.new()
+	cof_mi.mesh = MeshFactory.get_or_build("decor_coffee_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		var ox: float = -2.10
+		var oz: float = -0.96
+		# Badan meja gerobak kayu + roda kecil
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(ox, 0.28, oz)), Vector3(0.68, 0.40, 0.42), 0.025, Palette.CARAMEL)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(ox, 0.50, oz)), Vector3(0.74, 0.06, 0.48), 0.02, Palette.PINE)
+		for wx: float in [-0.26, 0.26]:
+			b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(ox + wx, 0.10, oz + 0.20)), 0.09, 0.09, 0.04, Palette.RUBBER_DARK, 10)
+		# Tiang & atap kanopi mini warkop bergaris mint-krem
+		for px: float in [-0.30, 0.30]:
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ox + px, 0.78, oz - 0.14)), 0.022, 0.022, 0.56, Palette.DARK_BROWN, 8)
+		var mini_tilt := Basis(Vector3.RIGHT, deg_to_rad(14.0))
+		b.add_rounded_slab(Transform3D(mini_tilt, Vector3(ox, 1.05, oz)), Vector3(0.84, 0.055, 0.56), 0.02, Palette.TENT_RETRO_MINT)
+		for s_i: int in [-2, 0, 2]:
+			b.add_rounded_slab(Transform3D(mini_tilt, Vector3(ox + float(s_i) * 0.14, 1.08, oz)), Vector3(0.08, 0.02, 0.52), 0.008, Palette.FLOUR_WHITE)
+		# Termos kopi perak, toples kerupuk kuning, & cangkir hangat di atas meja gerobak
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ox - 0.18, 0.66, oz)), 0.065, 0.07, 0.26, Palette.CHROME_WARM, 10)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ox - 0.18, 0.80, oz)), 0.048, 0.055, 0.05, Palette.TENT_BAJA_RED, 8)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ox + 0.14, 0.64, oz)), 0.09, 0.09, 0.22, Palette.CUSTARD, 10)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ox + 0.14, 0.76, oz)), 0.095, 0.095, 0.035, Palette.TENT_BLUE, 10)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(ox - 0.02, 0.58, oz + 0.12)), 0.035, 0.030, 0.08, Palette.FLOUR_WHITE, 8)
+	)
+	cof_mi.material_override = Palette.mat_matte()
+	d_coffee.add_child(cof_mi)
+	_decor_nodes["decor_coffee"] = d_coffee
+
+	# 4. Piala & Panji Juara (panji kembar di tengah tembok rendah kiri-kanan + piala emas di meja kerja)
+	var d_trophy := Node3D.new()
+	d_trophy.name = "decor_trophy"
+	d_trophy.visible = false
+	_decor_holder.add_child(d_trophy)
+	var tr_cloth := MeshInstance3D.new()
+	tr_cloth.mesh = MeshFactory.get_or_build("decor_trophy_banners_v5", func(b: MeshFactory.MeshBuilder) -> void:
+		for side_sign: float in [-1.0, 1.0]:
+			var sx: float = side_sign * 1.66
+			# Tiang panji di tengah tembok rendah (z = -1.12) agar bebas bentrok dengan lampion gerbang depan (z = -0.62)!
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(sx, 0.98, -1.12)), 0.022, 0.026, 0.80, Palette.DARK_BROWN, 8)
+			# Palang gantungan panji keluar ke samping & kain panji merah-emas menghadap lurus ke kamera!
+			var bx: float = sx + side_sign * 0.15
+			b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(bx, 1.32, -1.12)), 0.015, 0.015, 0.28, Palette.DARK_BROWN, 6)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(bx, 1.13, -1.12)), Vector3(0.24, 0.34, 0.036), 0.01, Palette.TENT_BALAP_RED)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(bx, 1.13, -1.10)), Vector3(0.16, 0.11, 0.025), 0.008, Palette.ACCENT_GOLD)
+	)
+	tr_cloth.material_override = Palette.mat_matte()
+	d_trophy.add_child(tr_cloth)
+	var tr_gold := MeshInstance3D.new()
+	tr_gold.mesh = MeshFactory.get_or_build("decor_trophy_gold_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		for sx: float in [-1.66, 1.66]:
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(sx, 1.40, -1.12)), Vector3(0.055, 0.055, 0.055), Palette.ACCENT_GOLD)
+		# Piala Emas Juara berdiri mengkilap di atas meja kerja (x = +0.58, y = 0.45, z = -1.68)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.58, 0.48, -1.68)), Vector3(0.14, 0.06, 0.14), 0.015, Palette.DARK_BROWN)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.58, 0.56, -1.68)), 0.025, 0.045, 0.11, Palette.ACCENT_GOLD, 8)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.58, 0.67, -1.68)), 0.088, 0.052, 0.13, Palette.ACCENT_GOLD, 10)
+		b.add_torus(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.58, 0.67, -1.68)), 0.016, 0.095, Palette.ACCENT_GOLD)
+	)
+	tr_gold.material_override = Palette.mat_metal()
+	d_trophy.add_child(tr_gold)
+	_decor_nodes["decor_trophy"] = d_trophy
+
+
+func _build_lamp_variants() -> void:
+	# 4 Varian Lampu & Suasana Malam (lamp_default + 3 upgrade lampu bercahaya pakai mat_lamp() tanpa lampu tambahan!)
+	_lamp_decor_holder = Node3D.new()
+	_lamp_decor_holder.name = "LampDecorHolder"
+	_workshop_root.add_child(_lamp_decor_holder)
+
+	# 1. Lampu Bohlam Kafe (String Lights) — 7 bohlam gantung hangat tepat di bibir depan lis atap (z = -1.39)
+	var l_string := Node3D.new()
+	l_string.name = "lamp_string"
+	l_string.visible = false
+	_lamp_decor_holder.add_child(l_string)
+	var wire_mi := MeshInstance3D.new()
+	wire_mi.mesh = MeshFactory.get_or_build("lamp_string_wire_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.91, -1.39)), Vector3(3.52, 0.018, 0.018), Palette.DARK_BROWN)
+		for i: int in 7:
+			var t: float = float(i) / 6.0
+			var bx: float = lerpf(-1.52, 1.52, t)
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(bx, 1.88, -1.39)), 0.012, 0.012, 0.06, Palette.DARK_BROWN, 6)
+	)
+	wire_mi.material_override = Palette.mat_matte()
+	l_string.add_child(wire_mi)
+	var bulbs_mi := MeshInstance3D.new()
+	bulbs_mi.mesh = MeshFactory.get_or_build("lamp_string_bulbs_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		for i: int in 7:
+			var t: float = float(i) / 6.0
+			var bx: float = lerpf(-1.52, 1.52, t)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(bx, 1.83, -1.39)), Vector3(0.048, 0.052, 0.048), Palette.LAMP)
+	)
+	bulbs_mi.material_override = Palette.mat_lamp()
+	l_string.add_child(bulbs_mi)
+	_lamp_nodes["lamp_string"] = l_string
+
+	# 2. Lampion Merah Hangat (di puncak 2 tiang gerbang depan z = -0.62 & 2 sudut luar atap z = -1.48)
+	var l_lantern := Node3D.new()
+	l_lantern.name = "lamp_lantern"
+	l_lantern.visible = false
+	_lamp_decor_holder.add_child(l_lantern)
+	var lant_caps := MeshInstance3D.new()
+	lant_caps.mesh = MeshFactory.get_or_build("lamp_lantern_caps_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		for pos: Vector3 in [
+			Vector3(-1.66, 0.96, -0.62),
+			Vector3(1.66, 0.96, -0.62),
+			Vector3(-1.74, 1.74, -1.48),
+			Vector3(1.74, 1.74, -1.48),
+		]:
+			b.add_cylinder(Transform3D(Basis.IDENTITY, pos + Vector3(0.0, 0.125, 0.0)), 0.068, 0.068, 0.032, Palette.DARK_BROWN, 8)
+			b.add_cylinder(Transform3D(Basis.IDENTITY, pos + Vector3(0.0, -0.125, 0.0)), 0.062, 0.062, 0.032, Palette.DARK_BROWN, 8)
+			b.add_cylinder(Transform3D(Basis.IDENTITY, pos + Vector3(0.0, -0.18, 0.0)), 0.018, 0.026, 0.08, Palette.ACCENT_GOLD, 6)
+	)
+	lant_caps.material_override = Palette.mat_matte()
+	l_lantern.add_child(lant_caps)
+	var lant_glow := MeshInstance3D.new()
+	lant_glow.mesh = MeshFactory.get_or_build("lamp_lantern_glow_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		for pos: Vector3 in [
+			Vector3(-1.66, 0.96, -0.62),
+			Vector3(1.66, 0.96, -0.62),
+			Vector3(-1.74, 1.74, -1.48),
+			Vector3(1.74, 1.74, -1.48),
+		]:
+			b.add_sphere(Transform3D(Basis.IDENTITY, pos), Vector3(0.115, 0.11, 0.115), Palette.LANTERN_RED)
+	)
+	lant_glow.material_override = Palette.mat_lamp()
+	l_lantern.add_child(lant_glow)
+	_lamp_nodes["lamp_lantern"] = l_lantern
+
+	# 3. Lampu Sorot Showroom (4 sorot krom elegan mengapit tengah lis atap + lengan ganda di tiang lampu jalan)
+	var l_spot := Node3D.new()
+	l_spot.name = "lamp_spot"
+	l_spot.visible = false
+	_lamp_decor_holder.add_child(l_spot)
+	var spot_metal := MeshInstance3D.new()
+	spot_metal.mesh = MeshFactory.get_or_build("lamp_spot_metal_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		for sx: float in [-1.24, -0.56, 0.56, 1.24]:
+			var tilt := Basis(Vector3.RIGHT, deg_to_rad(32.0))
+			b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(sx, 2.02, -1.43)), 0.02, 0.02, 0.10, Palette.STEEL_GRAY, 6)
+			b.add_cylinder(Transform3D(tilt, Vector3(sx, 1.98, -1.36)), 0.068, 0.046, 0.14, Palette.CHROME_WARM, 10)
+		# Lengan kedua di tiang lampu jalan kanan agar jadi lampu jalan kembar modern!
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(2.58, 1.66, -0.28)), Vector3(0.32, 0.06, 0.09), 0.02, Palette.CHROME_WARM)
+	)
+	spot_metal.material_override = Palette.mat_metal()
+	l_spot.add_child(spot_metal)
+	var spot_lens := MeshInstance3D.new()
+	spot_lens.mesh = MeshFactory.get_or_build("lamp_spot_lens_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		for sx: float in [-1.24, -0.56, 0.56, 1.24]:
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(sx, 1.94, -1.32)), Vector3(0.052, 0.045, 0.04), Palette.LAMP)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(2.70, 1.59, -0.28)), Vector3(0.075, 0.075, 0.075), Palette.LAMP)
+	)
+	spot_lens.material_override = Palette.mat_lamp()
+	l_spot.add_child(spot_lens)
+	_lamp_nodes["lamp_spot"] = l_spot
+
+
 func _build_chibi_mechanic() -> void:
-	# Karakter chibi mekanik tinggi 0.90 m (VISUAL_STYLE_GUIDE §9.1) tanpa skeleton
+	# Karakter chibi mekanik tinggi 0.90 m berdiri RAPI DI ATAS TROTOAR (local z = -0.20, di belakang kerb z = +0.16!)
+	# Posisi di depan gerbang kanan bengkel (celah terbuka di antara kartu Slot 1 & Slot 2 saat antrean penuh!)
 	_char_root = Node3D.new()
 	_char_root.name = "ChibiMechanic"
-	_char_root.position = Vector3(-0.25, 0.04, 3.35)
-	_char_root.rotation.y = atan2(0.35, 0.75)
-	add_child(_char_root)
+	_char_root.position = Vector3(0.92, 0.025, -0.20)
+	_char_root.rotation_degrees = Vector3(0.0, 165.0, 0.0) # Chibi menghadap -Z lokal -> putar ke arah jalan/Slot 1 & kamera
+	_workshop_root.add_child(_char_root)
 
 	var shadow := MeshInstance3D.new()
 	shadow.name = "ShadowBlob"
@@ -381,92 +1437,271 @@ func _build_chibi_mechanic() -> void:
 	_char_body.position = Vector3(0.0, 0.25, 0.0)
 	_char_root.add_child(_char_body)
 
-	var body_mesh := MeshInstance3D.new()
-	body_mesh.mesh = MeshFactory.get_or_build("chibi_body", func(b: MeshFactory.MeshBuilder) -> void:
-		var prof := PackedVector2Array([
-			Vector2(0.01, 0.0), Vector2(0.145, 0.01), Vector2(0.16, 0.09),
-			Vector2(0.15, 0.18), Vector2(0.135, 0.25), Vector2(0.075, 0.275), Vector2(0.01, 0.28),
-		])
-		var cols := PackedColorArray([
-			Palette.DENIM_BLUE, Palette.DENIM_BLUE, Palette.TENT_PECEL_ORANGE,
-			Palette.TENT_PECEL_ORANGE, Palette.TENT_PECEL_ORANGE, Palette.SKIN_WARM,
-		])
-		b.add_lathe(Transform3D.IDENTITY, prof, cols, 12)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.12, -0.142)), Vector3(0.18, 0.19, 0.05), 0.018, Palette.CARAMEL)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.10, -0.168)), Vector3(0.11, 0.08, 0.02), 0.008, Palette.GOLD_CRUST)
-	)
-	body_mesh.material_override = Palette.mat_soft()
-	_char_body.add_child(body_mesh)
+	_char_body_mi = MeshInstance3D.new()
+	_char_body_mi.material_override = Palette.mat_soft()
+	_char_body.add_child(_char_body_mi)
 
-	var arm_mesh: ArrayMesh = MeshFactory.get_or_build("chibi_arm", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_capsule(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.075, 0.0)), 0.046, 0.15, Palette.TENT_PECEL_ORANGE)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.155, 0.0)), Vector3(0.052, 0.052, 0.052), Palette.SKIN_WARM)
-	)
 	_char_arm_l = Node3D.new()
 	_char_arm_l.position = Vector3(-0.142, 0.19, 0.0)
 	_char_body.add_child(_char_arm_l)
-	var arm_l_mi := MeshInstance3D.new()
-	arm_l_mi.mesh = arm_mesh
-	arm_l_mi.material_override = Palette.mat_soft()
-	_char_arm_l.add_child(arm_l_mi)
+	_char_arm_l_mi = MeshInstance3D.new()
+	_char_arm_l_mi.material_override = Palette.mat_soft()
+	_char_arm_l.add_child(_char_arm_l_mi)
 
 	_char_arm_r = Node3D.new()
 	_char_arm_r.position = Vector3(0.142, 0.19, 0.0)
 	_char_body.add_child(_char_arm_r)
-	var arm_r_mi := MeshInstance3D.new()
-	arm_r_mi.mesh = arm_mesh
-	arm_r_mi.material_override = Palette.mat_soft()
-	_char_arm_r.add_child(arm_r_mi)
+	_char_arm_r_mi = MeshInstance3D.new()
+	_char_arm_r_mi.material_override = Palette.mat_soft()
+	_char_arm_r.add_child(_char_arm_r_mi)
 
-	var wrench_mi := MeshInstance3D.new()
-	wrench_mi.mesh = MeshFactory.get_or_build("chibi_wrench", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.08)), Vector3(0.034, 0.026, 0.18), 0.008, Palette.CHROME_WARM)
-		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.17)), 0.022, 0.050, Palette.CHROME_WARM)
+	_char_wrench_mi = MeshInstance3D.new()
+	_char_wrench_mi.name = "ToolWrench"
+	_char_wrench_mi.material_override = Palette.mat_metal()
+	_char_wrench_mi.position = Vector3(0.0, -0.155, 0.0)
+	_char_arm_r.add_child(_char_wrench_mi)
+
+	# Palu karet tambal ban untuk Tahap 2 (Tambal Ban)
+	_char_mallet_mi = MeshInstance3D.new()
+	_char_mallet_mi.name = "ToolPatchMallet"
+	_char_mallet_mi.mesh = MeshFactory.get_or_build("chibi_tool_mallet_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, -0.095)), 0.016, 0.018, 0.19, Palette.CARAMEL, 6)
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.0, -0.185)), 0.044, 0.044, 0.12, Palette.TENT_BAJA_RED, 8)
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.0, -0.185)), 0.047, 0.047, 0.026, Palette.ACCENT_GOLD, 8)
 	)
-	wrench_mi.material_override = Palette.mat_metal()
-	wrench_mi.position = Vector3(0.0, -0.155, 0.0)
-	_char_arm_r.add_child(wrench_mi)
+	_char_mallet_mi.material_override = Palette.mat_matte()
+	_char_mallet_mi.position = Vector3(0.0, -0.155, 0.0)
+	_char_mallet_mi.visible = false
+	_char_arm_r.add_child(_char_mallet_mi)
 
-	# Kepala chibi: mata manik di ~45% tinggi kepala, alis, mulut, pipi merona, telinga, poni di atas alis, topi di atas poni!
+	# Nozzle / pistol angin kompresor untuk Tahap 3 (Pompa Angin)
+	_char_nozzle_mi = MeshInstance3D.new()
+	_char_nozzle_mi.name = "ToolAirNozzle"
+	_char_nozzle_mi.mesh = MeshFactory.get_or_build("chibi_tool_nozzle_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.02, -0.04)), Vector3(0.036, 0.075, 0.045), Palette.RUBBER_DARK)
+		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.015, -0.115)), 0.018, 0.022, 0.16, Palette.ACCENT_GOLD, 6)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.055, -0.075)), Vector3(0.032, 0.032, 0.020), Palette.FLOUR_WHITE)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.012, -0.08)), Vector3(0.016, 0.042, 0.030), Palette.TENT_BAJA_RED)
+	)
+	_char_nozzle_mi.material_override = Palette.mat_matte()
+	_char_nozzle_mi.position = Vector3(0.0, -0.155, 0.0)
+	_char_nozzle_mi.visible = false
+	_char_arm_r.add_child(_char_nozzle_mi)
+
+	# Ban mini yang digendong mekanik saat berlari dari kendaraan menuju alas kerja bengkel
+	_char_carried_tire_mi = MeshInstance3D.new()
+	_char_carried_tire_mi.name = "CarriedMiniTire"
+	_char_carried_tire_mi.mesh = MeshFactory.get_or_build("chibi_carried_tire_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		var rot_x := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
+		b.add_torus(rot_x, 0.082, 0.172, Palette.RUBBER_DARK)
+		b.add_cylinder(rot_x, 0.090, 0.090, 0.068, Palette.CHROME_WARM, 10)
+		b.add_cylinder(rot_x, 0.036, 0.036, 0.080, Palette.CARAMEL, 8)
+	)
+	_char_carried_tire_mi.material_override = Palette.mat_matte()
+	_char_carried_tire_mi.position = Vector3(0.0, 0.145, -0.235)
+	_char_carried_tire_mi.visible = false
+	_char_body.add_child(_char_carried_tire_mi)
+
 	_char_head = Node3D.new()
 	_char_head.position = Vector3(0.0, 0.265, 0.0)
 	_char_body.add_child(_char_head)
 
-	var head_mesh := MeshInstance3D.new()
-	head_mesh.mesh = MeshFactory.get_or_build("chibi_head", func(b: MeshFactory.MeshBuilder) -> void:
-		# Kepala elipsoid 0.205 x 0.19 x 0.196 m + telinga bulat
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.19, 0.0)), Vector3(0.205, 0.19, 0.196), Palette.SKIN_WARM)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.198, 0.18, 0.0)), Vector3(0.038, 0.042, 0.032), Palette.SKIN_WARM)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.198, 0.18, 0.0)), Vector3(0.038, 0.042, 0.032), Palette.SKIN_WARM)
-		# Pipi merona #FF9AA2
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.115, 0.145, -0.168)), Vector3(0.044, 0.028, 0.022), Palette.CHEEK)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.115, 0.145, -0.168)), Vector3(0.044, 0.028, 0.022), Palette.CHEEK)
-		# Mata manik besar gelap (~45% tinggi kepala dari dagu -> y ~ 0.17)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.072, 0.172, -0.186)), Vector3(0.030, 0.036, 0.022), Palette.DARK_BROWN)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.072, 0.172, -0.186)), Vector3(0.030, 0.036, 0.022), Palette.DARK_BROWN)
-		# Alis kecil di atas mata (y ~ 0.222)
-		b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.12), Vector3(-0.072, 0.224, -0.184)), Vector3(0.048, 0.014, 0.018), 0.004, Palette.DARK_BROWN)
-		b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, 0.12), Vector3(0.072, 0.224, -0.184)), Vector3(0.048, 0.014, 0.018), 0.004, Palette.DARK_BROWN)
-		# Mulut senyum sederhana (y ~ 0.125)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.126, -0.188)), Vector3(0.046, 0.014, 0.016), 0.005, Palette.CARAMEL)
-		# Rambut & poni berakhir di atas alis (y >= 0.25)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.255, 0.03)), Vector3(0.212, 0.14, 0.195), Palette.DARK_BROWN)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.258, -0.165)), Vector3(0.22, 0.036, 0.06), 0.012, Palette.DARK_BROWN)
-		# Topi montir & visor emas di atas poni (y >= 0.285)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.295, 0.01)), Vector3(0.214, 0.115, 0.202), Palette.TENT_BLUE)
-		b.add_rounded_slab(Transform3D(Basis(Vector3.RIGHT, -0.15), Vector3(0.0, 0.285, -0.195)), Vector3(0.23, 0.028, 0.12), 0.01, Palette.ACCENT_GOLD)
+	_char_head_mi = MeshInstance3D.new()
+	_char_head_mi.material_override = Palette.mat_soft()
+	_char_head.add_child(_char_head_mi)
+
+	_build_workstation_live_props()
+	_build_outfit_mesh_cache()
+	_apply_outfit("outfit_default")
+
+
+func _build_workstation_live_props() -> void:
+	# Ban kerja 3D di atas alas karet bengkel (muncul saat Tahap 2 Tambal & mengembang saat Tahap 3 Pompa!)
+	_work_tire_node = Node3D.new()
+	_work_tire_node.name = "ActiveWorkTire"
+	_work_tire_node.position = WORK_TIRE_POS_PATCH
+	_work_tire_node.visible = false
+	_workshop_root.add_child(_work_tire_node)
+
+	var wt_shadow := MeshInstance3D.new()
+	wt_shadow.mesh = MeshFactory.get_shadow_disc(16, 0.26, 0.34)
+	wt_shadow.material_override = Palette.mat_unshaded_alpha()
+	wt_shadow.position = Vector3(0.0, -0.038, 0.0)
+	_work_tire_node.add_child(wt_shadow)
+
+	_work_tire_mesh = MeshInstance3D.new()
+	_work_tire_mesh.name = "WorkTireMesh"
+	_work_tire_mesh.mesh = MeshFactory.get_or_build("workshop_active_tire_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_torus(Transform3D.IDENTITY, 0.095, 0.215, Palette.RUBBER_DARK)
+		b.add_cylinder(Transform3D.IDENTITY, 0.105, 0.105, 0.075, Palette.CHROME_WARM, 10)
+		b.add_cylinder(Transform3D.IDENTITY, 0.042, 0.042, 0.090, Palette.CARAMEL, 8)
 	)
-	head_mesh.material_override = Palette.mat_soft()
-	_char_head.add_child(head_mesh)
+	_work_tire_mesh.material_override = Palette.mat_matte()
+	_work_tire_node.add_child(_work_tire_mesh)
+
+	_work_tire_patch_mi = MeshInstance3D.new()
+	_work_tire_patch_mi.name = "WorkTirePatch"
+	_work_tire_patch_mi.mesh = MeshFactory.get_or_build("workshop_active_patch_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(0.105, 0.024, 0.105), 0.008, Palette.TENT_BAJA_RED)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.012, 0.0)), Vector3(0.068, 0.008, 0.068), Palette.ACCENT_GOLD)
+	)
+	_work_tire_patch_mi.material_override = Palette.mat_matte()
+	_work_tire_patch_mi.position = Vector3(0.0, 0.064, 0.125)
+	_work_tire_patch_mi.visible = false
+	_work_tire_node.add_child(_work_tire_patch_mi)
+
+	# Selang udara kompresor oranye lentur (2 segmen dinamis dari tabung kompresor ke tangan mekanik saat Tahap 3)
+	var hose_mesh: ArrayMesh = MeshFactory.get_or_build("workshop_air_hose_unit_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D.IDENTITY, 0.022, 0.022, 1.0, Palette.TERRACOTTA, 6)
+	)
+	_air_hose_seg1 = MeshInstance3D.new()
+	_air_hose_seg1.name = "CompressorHoseSeg1"
+	_air_hose_seg1.mesh = hose_mesh
+	_air_hose_seg1.material_override = Palette.mat_matte()
+	_air_hose_seg1.visible = false
+	_workshop_root.add_child(_air_hose_seg1)
+
+	_air_hose_seg2 = MeshInstance3D.new()
+	_air_hose_seg2.name = "CompressorHoseSeg2"
+	_air_hose_seg2.mesh = hose_mesh
+	_air_hose_seg2.material_override = Palette.mat_matte()
+	_air_hose_seg2.visible = false
+	_workshop_root.add_child(_air_hose_seg2)
+
+
+func _build_outfit_mesh_cache() -> void:
+	# Bangun 5 set mesh pakaian, lengan, kepala/topi, & kunci pas mekanik yang di-cache di MeshFactory
+	var outfit_specs: Dictionary = {
+		"outfit_default": {
+			"pants": Palette.DENIM_BLUE, "shirt": Palette.TENT_PECEL_ORANGE,
+			"apron": Palette.CARAMEL, "pocket": Palette.GOLD_CRUST,
+			"cap": Palette.TENT_BLUE, "visor": Palette.ACCENT_GOLD,
+			"headset": false, "crown": false, "gold_wrench": false,
+		},
+		"outfit_denim": {
+			"pants": Palette.DARK_BROWN, "shirt": Palette.DENIM_BLUE,
+			"apron": Palette.DARK_BROWN, "pocket": Palette.PINE,
+			"cap": Palette.TENT_BAJA_RED, "visor": Palette.FLOUR_WHITE,
+			"headset": false, "crown": false, "gold_wrench": false,
+		},
+		"outfit_ojol": {
+			"pants": Palette.RUBBER_DARK, "shirt": Palette.OJOL_GREEN,
+			"apron": Palette.RUBBER_DARK, "pocket": Palette.BUTTER,
+			"cap": Palette.OJOL_GREEN, "visor": Palette.BUTTER,
+			"headset": false, "crown": false, "gold_wrench": false,
+		},
+		"outfit_racing": {
+			"pants": Palette.TENT_BALAP_RED, "shirt": Palette.TENT_BALAP_RED,
+			"apron": Palette.TENT_BALAP_CREAM, "pocket": Palette.ACCENT_GOLD,
+			"cap": Palette.TENT_BALAP_RED, "visor": Palette.TENT_BALAP_CREAM,
+			"headset": true, "crown": false, "gold_wrench": true,
+		},
+		"outfit_sultan": {
+			"pants": Palette.TENT_SULTAN_DARK, "shirt": Palette.TENT_SULTAN_DARK,
+			"apron": Palette.FLOUR_WHITE, "pocket": Palette.ACCENT_GOLD,
+			"cap": Palette.TENT_SULTAN_DARK, "visor": Palette.ACCENT_GOLD,
+			"headset": false, "crown": true, "gold_wrench": true,
+		},
+	}
+
+	var wrench_chrome: ArrayMesh = MeshFactory.get_or_build("chibi_wrench_chrome", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.08)), Vector3(0.034, 0.026, 0.18), 0.008, Palette.CHROME_WARM)
+		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.17)), 0.022, 0.050, Palette.CHROME_WARM)
+	)
+	var wrench_gold: ArrayMesh = MeshFactory.get_or_build("chibi_wrench_gold", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.08)), Vector3(0.036, 0.028, 0.19), 0.008, Palette.ACCENT_GOLD)
+		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.175)), 0.024, 0.052, Palette.ACCENT_GOLD)
+	)
+
+	for oid: String in outfit_specs.keys():
+		var sp: Dictionary = outfit_specs[oid] as Dictionary
+		var pants_c: Color = sp["pants"] as Color
+		var shirt_c: Color = sp["shirt"] as Color
+		var apron_c: Color = sp["apron"] as Color
+		var pocket_c: Color = sp["pocket"] as Color
+		var cap_c: Color = sp["cap"] as Color
+		var visor_c: Color = sp["visor"] as Color
+		var has_headset: bool = bool(sp["headset"])
+		var has_crown: bool = bool(sp["crown"])
+		var use_gold_wrench: bool = bool(sp["gold_wrench"])
+
+		var body_m: ArrayMesh = MeshFactory.get_or_build("chibi_body_" + oid, func(b: MeshFactory.MeshBuilder) -> void:
+			var prof := PackedVector2Array([
+				Vector2(0.01, 0.0), Vector2(0.145, 0.01), Vector2(0.16, 0.09),
+				Vector2(0.15, 0.18), Vector2(0.135, 0.25), Vector2(0.075, 0.275), Vector2(0.01, 0.28),
+			])
+			var cols := PackedColorArray([pants_c, pants_c, shirt_c, shirt_c, shirt_c, Palette.SKIN_WARM])
+			b.add_lathe(Transform3D.IDENTITY, prof, cols, 12)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.12, -0.142)), Vector3(0.18, 0.19, 0.05), 0.018, apron_c)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.10, -0.168)), Vector3(0.11, 0.08, 0.02), 0.008, pocket_c)
+		)
+		var arm_m: ArrayMesh = MeshFactory.get_or_build("chibi_arm_" + oid, func(b: MeshFactory.MeshBuilder) -> void:
+			b.add_capsule(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.075, 0.0)), 0.046, 0.15, shirt_c)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.155, 0.0)), Vector3(0.052, 0.052, 0.052), Palette.SKIN_WARM)
+		)
+		var head_m: ArrayMesh = MeshFactory.get_or_build("chibi_head_" + oid, func(b: MeshFactory.MeshBuilder) -> void:
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.19, 0.0)), Vector3(0.205, 0.19, 0.196), Palette.SKIN_WARM)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.198, 0.18, 0.0)), Vector3(0.038, 0.042, 0.032), Palette.SKIN_WARM)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.198, 0.18, 0.0)), Vector3(0.038, 0.042, 0.032), Palette.SKIN_WARM)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.115, 0.145, -0.168)), Vector3(0.044, 0.028, 0.022), Palette.CHEEK)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.115, 0.145, -0.168)), Vector3(0.044, 0.028, 0.022), Palette.CHEEK)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.072, 0.172, -0.186)), Vector3(0.030, 0.036, 0.022), Palette.DARK_BROWN)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.072, 0.172, -0.186)), Vector3(0.030, 0.036, 0.022), Palette.DARK_BROWN)
+			# Kilau putih mungil di mata agar wajah chibi tampak hidup & ramah!
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.062, 0.184, -0.203)), Vector3(0.009, 0.010, 0.008), Palette.FLOUR_WHITE)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.082, 0.184, -0.203)), Vector3(0.009, 0.010, 0.008), Palette.FLOUR_WHITE)
+			b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.12), Vector3(-0.072, 0.224, -0.184)), Vector3(0.048, 0.014, 0.018), 0.004, Palette.DARK_BROWN)
+			b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, 0.12), Vector3(0.072, 0.224, -0.184)), Vector3(0.048, 0.014, 0.018), 0.004, Palette.DARK_BROWN)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.126, -0.188)), Vector3(0.046, 0.014, 0.016), 0.005, Palette.CARAMEL)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.255, 0.03)), Vector3(0.212, 0.14, 0.195), Palette.DARK_BROWN)
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.258, -0.165)), Vector3(0.22, 0.036, 0.06), 0.012, Palette.DARK_BROWN)
+			b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.295, 0.01)), Vector3(0.214, 0.115, 0.202), cap_c)
+			b.add_rounded_slab(Transform3D(Basis(Vector3.RIGHT, -0.15), Vector3(0.0, 0.285, -0.195)), Vector3(0.23, 0.028, 0.12), 0.01, visor_c)
+			if has_headset:
+				# Headset kru pitstop di kiri & kanan telinga
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.225, 0.19, 0.0)), Vector3(0.045, 0.062, 0.055), Palette.RUBBER_DARK)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.225, 0.19, 0.0)), Vector3(0.045, 0.062, 0.055), Palette.RUBBER_DARK)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.245, 0.19, 0.0)), Vector3(0.025, 0.038, 0.035), Palette.ACCENT_GOLD)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.245, 0.19, 0.0)), Vector3(0.025, 0.038, 0.035), Palette.ACCENT_GOLD)
+			if has_crown:
+				# Mahkota juragan emas mungil di atas topi velvet gelap
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.415, 0.0)), 0.105, 0.088, 0.065, Palette.ACCENT_GOLD, 8)
+				for cx: float in [-0.065, 0.0, 0.065]:
+					b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(cx, 0.46, -0.05)), Vector3(0.026, 0.026, 0.026), Palette.ACCENT_GOLD)
+		)
+		_outfit_meshes[oid] = {
+			"body": body_m,
+			"arm": arm_m,
+			"head": head_m,
+			"wrench": wrench_gold if use_gold_wrench else wrench_chrome,
+		}
+
+
+func _apply_outfit(outfit_id: String) -> void:
+	var oid: String = outfit_id if _outfit_meshes.has(outfit_id) else "outfit_default"
+	if not _outfit_meshes.has(oid):
+		return
+	var entry: Dictionary = _outfit_meshes[oid] as Dictionary
+	if _char_body_mi != null:
+		_char_body_mi.mesh = entry["body"] as ArrayMesh
+	if _char_arm_l_mi != null:
+		_char_arm_l_mi.mesh = entry["arm"] as ArrayMesh
+	if _char_arm_r_mi != null:
+		_char_arm_r_mi.mesh = entry["arm"] as ArrayMesh
+	if _char_head_mi != null:
+		_char_head_mi.mesh = entry["head"] as ArrayMesh
+	if _char_wrench_mi != null:
+		_char_wrench_mi.mesh = entry["wrench"] as ArrayMesh
 
 
 func _build_pets() -> void:
+	# Hewan peliharaan bersantai di bagian depan-kiri dalam bengkel (terlihat jelas di depan rak ban!)
 	_pet_cat_node = Node3D.new()
 	_pet_cat_node.name = "PetCatOyen"
-	_pet_cat_node.position = Vector3(2.85, 0.025, 3.85)
-	_pet_cat_node.rotation.y = PI * 0.25
+	_pet_cat_node.position = Vector3(-0.98, 0.068, -0.96)
+	_pet_cat_node.rotation_degrees = Vector3(0.0, 155.0, 0.0)
 	_pet_cat_node.visible = false
-	add_child(_pet_cat_node)
+	_workshop_root.add_child(_pet_cat_node)
 
 	var cat_shadow := MeshInstance3D.new()
 	cat_shadow.mesh = MeshFactory.get_shadow_disc(14, 0.19, 0.32)
@@ -488,10 +1723,10 @@ func _build_pets() -> void:
 
 	_pet_rooster_node = Node3D.new()
 	_pet_rooster_node.name = "PetRooster"
-	_pet_rooster_node.position = Vector3(2.85, 0.025, 3.85)
-	_pet_rooster_node.rotation.y = PI * 0.25
+	_pet_rooster_node.position = Vector3(-0.98, 0.068, -0.96)
+	_pet_rooster_node.rotation_degrees = Vector3(0.0, 155.0, 0.0)
 	_pet_rooster_node.visible = false
-	add_child(_pet_rooster_node)
+	_workshop_root.add_child(_pet_rooster_node)
 
 	var rooster_shadow := MeshInstance3D.new()
 	rooster_shadow.mesh = MeshFactory.get_shadow_disc(14, 0.19, 0.32)
@@ -520,6 +1755,98 @@ func _build_pets() -> void:
 	)
 	rooster_head_mi.material_override = Palette.mat_soft()
 	_pet_rooster_head.add_child(rooster_head_mi)
+
+	# 3. Anjing Penjaga Ceria (Shiba duduk manis berekor melambai!)
+	_pet_shiba_node = Node3D.new()
+	_pet_shiba_node.name = "PetShiba"
+	_pet_shiba_node.position = Vector3(-0.98, 0.068, -0.96)
+	_pet_shiba_node.rotation_degrees = Vector3(0.0, 155.0, 0.0)
+	_pet_shiba_node.visible = false
+	_workshop_root.add_child(_pet_shiba_node)
+
+	var shiba_shadow := MeshInstance3D.new()
+	shiba_shadow.mesh = MeshFactory.get_shadow_disc(14, 0.20, 0.32)
+	shiba_shadow.material_override = Palette.mat_unshaded_alpha()
+	shiba_shadow.position = Vector3(0.0, 0.004, 0.0)
+	_pet_shiba_node.add_child(shiba_shadow)
+
+	var shiba_mi := MeshInstance3D.new()
+	shiba_mi.mesh = MeshFactory.get_or_build("pet_shiba_body_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		# Badan duduk & dada krem lembut
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.15, 0.02)), Vector3(0.135, 0.14, 0.155), Palette.SHIBA_TAN)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.13, -0.07)), Vector3(0.095, 0.105, 0.085), Palette.FLOUR_WHITE)
+		# Kaki depan manis
+		b.add_capsule(Transform3D(Basis.IDENTITY, Vector3(-0.06, 0.07, -0.10)), 0.034, 0.12, Palette.FLOUR_WHITE)
+		b.add_capsule(Transform3D(Basis.IDENTITY, Vector3(0.06, 0.07, -0.10)), 0.034, 0.12, Palette.FLOUR_WHITE)
+		# Kalung merah & lonceng emas
+		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.24, -0.04)), 0.022, 0.092, Palette.TENT_BAJA_RED)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.22, -0.13)), Vector3(0.028, 0.028, 0.028), Palette.ACCENT_GOLD)
+		# Kepala, moncong putih, telinga runcing, mata & hidung
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.32, -0.08)), Vector3(0.125, 0.115, 0.115), Palette.SHIBA_TAN)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.295, -0.17)), Vector3(0.065, 0.05, 0.055), Palette.FLOUR_WHITE)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.31, -0.22)), Vector3(0.022, 0.018, 0.018), Palette.DARK_BROWN)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.052, 0.335, -0.18)), Vector3(0.018, 0.022, 0.016), Palette.DARK_BROWN)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.052, 0.335, -0.18)), Vector3(0.018, 0.022, 0.016), Palette.DARK_BROWN)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.08, 0.425, -0.07)), Vector3(0.036, 0.055, 0.028), Palette.SHIBA_TAN)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.08, 0.425, -0.07)), Vector3(0.036, 0.055, 0.028), Palette.SHIBA_TAN)
+	)
+	shiba_mi.material_override = Palette.mat_soft()
+	_pet_shiba_node.add_child(shiba_mi)
+
+	_pet_shiba_tail = Node3D.new()
+	_pet_shiba_tail.position = Vector3(0.0, 0.18, 0.14)
+	_pet_shiba_node.add_child(_pet_shiba_tail)
+	var shiba_tail_mi := MeshInstance3D.new()
+	shiba_tail_mi.mesh = MeshFactory.get_or_build("pet_shiba_tail_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_capsule(Transform3D(Basis(Vector3.RIGHT, -0.65), Vector3(0.0, 0.07, 0.05)), 0.034, 0.14, Palette.SHIBA_TAN)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.13, 0.08)), Vector3(0.038, 0.038, 0.038), Palette.FLOUR_WHITE)
+	)
+	shiba_tail_mi.material_override = Palette.mat_soft()
+	_pet_shiba_tail.add_child(shiba_tail_mi)
+
+	# 4. Burung Beo Bengkel di atas tenggeran kayu (mengangguk ceria!)
+	_pet_parrot_node = Node3D.new()
+	_pet_parrot_node.name = "PetParrot"
+	_pet_parrot_node.position = Vector3(-0.98, 0.068, -0.96)
+	_pet_parrot_node.rotation_degrees = Vector3(0.0, 155.0, 0.0)
+	_pet_parrot_node.visible = false
+	_workshop_root.add_child(_pet_parrot_node)
+
+	var par_shadow := MeshInstance3D.new()
+	par_shadow.mesh = MeshFactory.get_shadow_disc(14, 0.18, 0.32)
+	par_shadow.material_override = Palette.mat_unshaded_alpha()
+	par_shadow.position = Vector3(0.0, 0.004, 0.0)
+	_pet_parrot_node.add_child(par_shadow)
+
+	var perch_mi := MeshInstance3D.new()
+	perch_mi.mesh = MeshFactory.get_or_build("pet_parrot_perch_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, 0.0)), 0.13, 0.14, 0.04, Palette.CARAMEL, 10)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.18, 0.0)), 0.022, 0.026, 0.30, Palette.DARK_BROWN, 8)
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.33, 0.0)), 0.020, 0.020, 0.28, Palette.PINE, 8)
+	)
+	perch_mi.material_override = Palette.mat_matte()
+	_pet_parrot_node.add_child(perch_mi)
+
+	_pet_parrot_body = Node3D.new()
+	_pet_parrot_body.position = Vector3(0.0, 0.35, 0.0)
+	_pet_parrot_node.add_child(_pet_parrot_body)
+	var par_body_mi := MeshInstance3D.new()
+	par_body_mi.mesh = MeshFactory.get_or_build("pet_parrot_body_v4", func(b: MeshFactory.MeshBuilder) -> void:
+		# Badan burung tropis biru-hijau, dada kuning, sayap koral, & ekor panjang
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.11, 0.0)), Vector3(0.088, 0.12, 0.095), Palette.PARROT_TEAL)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.095, -0.055)), Vector3(0.062, 0.085, 0.055), Palette.BUTTER)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.08, 0.11, 0.02)), Vector3(0.032, 0.09, 0.07), Palette.TENT_RETRO_CORAL)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.08, 0.11, 0.02)), Vector3(0.032, 0.09, 0.07), Palette.TENT_RETRO_CORAL)
+		b.add_capsule(Transform3D(Basis(Vector3.RIGHT, 0.55), Vector3(0.0, -0.02, 0.10)), 0.026, 0.18, Palette.TENT_BLUE)
+		# Kepala, jambul merah, paruh lengkung emas, & mata
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.24, -0.02)), Vector3(0.078, 0.078, 0.082), Palette.PARROT_TEAL)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.32, 0.0)), Vector3(0.028, 0.048, 0.08), 0.01, Palette.TENT_BAJA_RED)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.RIGHT, 0.35), Vector3(0.0, 0.225, -0.105)), Vector3(0.038, 0.045, 0.06), 0.01, Palette.ACCENT_GOLD)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.048, 0.255, -0.08)), Vector3(0.016, 0.018, 0.014), Palette.DARK_BROWN)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.048, 0.255, -0.08)), Vector3(0.016, 0.018, 0.014), Palette.DARK_BROWN)
+	)
+	par_body_mi.material_override = Palette.mat_soft()
+	_pet_parrot_body.add_child(par_body_mi)
 
 
 func _build_particles() -> void:
@@ -571,6 +1898,32 @@ func _build_particles() -> void:
 	_spark_particles.position = SLOT_POSITIONS[0] + Vector3(0.0, 0.45, 0.0)
 	add_child(_spark_particles)
 
+	var air_mesh := SphereMesh.new()
+	air_mesh.radius = 0.055
+	air_mesh.height = 0.11
+	air_mesh.radial_segments = 6
+	air_mesh.rings = 4
+	air_mesh.material = smoke_mat
+
+	_air_puff_particles = CPUParticles3D.new()
+	_air_puff_particles.name = "AirPuffParticles"
+	_air_puff_particles.emitting = false
+	_air_puff_particles.one_shot = true
+	_air_puff_particles.explosiveness = 0.9
+	_air_puff_particles.amount = 6
+	_air_puff_particles.lifetime = 0.28
+	_air_puff_particles.mesh = air_mesh
+	_air_puff_particles.direction = Vector3(0.0, 1.0, 0.0)
+	_air_puff_particles.spread = 55.0
+	_air_puff_particles.initial_velocity_min = 0.8
+	_air_puff_particles.initial_velocity_max = 1.6
+	_air_puff_particles.gravity = Vector3(0.0, 0.3, 0.0)
+	_air_puff_particles.scale_amount_min = 0.4
+	_air_puff_particles.scale_amount_max = 0.9
+	_air_puff_particles.color = Palette.FLOUR_WHITE
+	_air_puff_particles.position = SLOT_POSITIONS[0] + Vector3(0.0, 0.35, 0.0)
+	add_child(_air_puff_particles)
+
 
 func _build_vehicle_pool() -> void:
 	for i: int in POOL_SIZE:
@@ -613,24 +1966,82 @@ func finish_shader_warmup() -> void:
 		_warmup_holder.visible = false
 
 
-func _on_cosmetic_changed(category: String, item_id: String) -> void:
-	if category == "tent":
-		apply_cosmetics(item_id, GameManager.get_equipped_cosmetic("pet"))
-	elif category == "pet":
-		apply_cosmetics(GameManager.get_equipped_cosmetic("tent"), item_id)
+func _on_cosmetic_changed(_category: String, _item_id: String) -> void:
+	apply_all_cosmetics()
 
 
-func apply_cosmetics(tent_id: String, pet_id: String) -> void:
+func apply_all_cosmetics() -> void:
+	if GameManager == null:
+		apply_cosmetics("tent_default", "pet_none")
+		return
+	apply_cosmetics(
+		GameManager.get_equipped_cosmetic("tent"),
+		GameManager.get_equipped_cosmetic("pet"),
+		GameManager.get_equipped_cosmetic("sign"),
+		GameManager.get_equipped_cosmetic("outfit"),
+		GameManager.get_equipped_cosmetic("decor"),
+		GameManager.get_equipped_cosmetic("lamp")
+	)
+
+
+func apply_cosmetics(
+	tent_id: String,
+	pet_id: String,
+	sign_id: String = "sign_wood",
+	outfit_id: String = "outfit_default",
+	decor_id: String = "decor_none",
+	lamp_id: String = "lamp_default"
+) -> void:
+	# 1. Atap / Kanopi
+	var active_tent: String = tent_id if _tent_meshes.has(tent_id) else "tent_default"
 	for k: String in _tent_meshes.keys():
-		var mi: MeshInstance3D = _tent_meshes[k] as MeshInstance3D
-		mi.visible = (k == tent_id)
-	if not _tent_meshes.has(tent_id) and _tent_meshes.has("tent_default"):
-		(_tent_meshes["tent_default"] as MeshInstance3D).visible = true
+		(_tent_meshes[k] as Node3D).visible = (k == active_tent)
 
+	# 2. Penanda Ban Bekas "TAMBAL BAN"
+	var active_sign: String = sign_id if _sign_nodes.has(sign_id) else "sign_wood"
+	for sk: String in _sign_nodes.keys():
+		(_sign_nodes[sk] as Node3D).visible = (sk == active_sign)
+	var paint_col: Color = Color("F7F4EC")
+	match active_sign:
+		"sign_retro":
+			paint_col = Palette.FLOUR_WHITE
+		"sign_neon":
+			paint_col = Color("FFE69A")
+		"sign_sultan":
+			paint_col = Palette.ACCENT_GOLD
+	for lbl: Label3D in _sign_labels:
+		lbl.modulate = paint_col
+
+	# 3. Seragam & Topi Mekanik
+	_apply_outfit(outfit_id)
+
+	# 4. Hewan Peliharaan
 	if _pet_cat_node != null:
 		_pet_cat_node.visible = (pet_id == "pet_cat_oyen")
 	if _pet_rooster_node != null:
 		_pet_rooster_node.visible = (pet_id == "pet_rooster")
+	if _pet_shiba_node != null:
+		_pet_shiba_node.visible = (pet_id == "pet_shiba")
+	if _pet_parrot_node != null:
+		_pet_parrot_node.visible = (pet_id == "pet_parrot")
+
+	# 5. Hiasan Bengkel & Trotoar
+	for dk: String in _decor_nodes.keys():
+		(_decor_nodes[dk] as Node3D).visible = (dk == decor_id)
+
+	# 6. Lampu & Suasana Malam
+	for lk: String in _lamp_nodes.keys():
+		(_lamp_nodes[lk] as Node3D).visible = (lk == lamp_id)
+	if _lamp != null:
+		match lamp_id:
+			"lamp_string":
+				_lamp.light_energy = 0.65
+			"lamp_lantern":
+				_lamp.light_energy = 0.68
+			"lamp_spot":
+				_lamp.light_energy = 0.74
+			_:
+				_lamp.light_energy = 0.55
 
 
 func acquire_vehicle(cfg: Dictionary) -> Vehicle3D:
@@ -647,27 +2058,127 @@ func get_lane_forward_dir() -> Vector3:
 
 func set_mechanic_working(working: bool) -> void:
 	_mechanic_working = working
+	if not working:
+		set_mechanic_stage(MechanicStage.IDLE)
+	elif _mechanic_stage == MechanicStage.IDLE:
+		set_mechanic_stage(MechanicStage.BOLTS)
+
+
+func get_mechanic_stage() -> int:
+	return _mechanic_stage
+
+
+func set_mechanic_stage(stage: int, _vehicle_id: String = "") -> void:
+	var clamped: int = clampi(stage, MechanicStage.IDLE, MechanicStage.PUMP)
+	var prev: int = _mechanic_stage
+	_mechanic_stage = clamped
+	_mechanic_working = (clamped != MechanicStage.IDLE)
+	if clamped != MechanicStage.PUMP:
+		_is_pumping_active = false
+	if clamped == MechanicStage.PATCH:
+		_patch_applied_visual = false
+	elif clamped == MechanicStage.PUMP:
+		_patch_applied_visual = true
+		_pump_psi_norm = 0.0
+	elif clamped == MechanicStage.IDLE:
+		_patch_applied_visual = false
+		_pump_psi_norm = 0.0
+	if clamped != prev and clamped != MechanicStage.IDLE:
+		_squash_amp = maxf(_squash_amp, 0.14)
+
+
+func reset_mechanic_to_idle() -> void:
+	_mechanic_stage = MechanicStage.IDLE
+	_mechanic_working = false
+	_bolt_punch_t = 0.0
+	_patch_slam_t = 0.0
+	_pump_stroke_t = 0.0
+	_mistake_flinch_t = 0.0
+	_celebrate_t = 0.0
+	_squash_amp = 0.0
+	_pump_psi_norm = 0.0
+	_is_pumping_active = false
+	_patch_applied_visual = false
+	if _char_root != null:
+		_char_root.position = MECH_POS_IDLE
+		_char_root.rotation_degrees = Vector3(0.0, MECH_YAW_IDLE_DEG, 0.0)
+		_char_root.scale = Vector3.ONE
+	if _work_tire_node != null:
+		_work_tire_node.visible = false
+	if _air_hose_seg1 != null:
+		_air_hose_seg1.visible = false
+	if _air_hose_seg2 != null:
+		_air_hose_seg2.visible = false
+	if _char_carried_tire_mi != null:
+		_char_carried_tire_mi.visible = false
+
+
+func trigger_mechanic_bolt_turn() -> void:
+	_bolt_punch_t = 0.24
+	_squash_amp = maxf(_squash_amp, 0.22)
+	if _spark_particles != null and not (GameManager != null and GameManager.is_reduced_motion()):
+		var scale_mul: float = GameManager.get_particle_scale_multiplier() if GameManager != null else 1.0
+		_spark_particles.global_position = SLOT_POSITIONS[0] + Vector3(0.0, 0.30, 0.0)
+		_spark_particles.amount = maxi(3, int(round(5.0 * scale_mul)))
+		_spark_particles.restart()
+		_spark_particles.emitting = true
+
+
+func trigger_mechanic_patch_slam(is_perfect: bool) -> void:
+	_patch_slam_t = 0.34
+	_patch_applied_visual = true
+	_squash_amp = maxf(_squash_amp, 0.28 if is_perfect else 0.20)
+	if _spark_particles != null and _work_tire_node != null and _workshop_root != null:
+		var scale_mul: float = GameManager.get_particle_scale_multiplier() if GameManager != null else 1.0
+		_spark_particles.global_position = _workshop_root.to_global(WORK_TIRE_POS_PATCH + Vector3(0.0, 0.16, 0.0))
+		_spark_particles.amount = maxi(3, int(round((11.0 if is_perfect else 6.0) * scale_mul)))
+		_spark_particles.restart()
+		_spark_particles.emitting = true
+
+
+func update_mechanic_pump(psi_norm: float, is_pumping: bool) -> void:
+	_pump_psi_norm = clampf(psi_norm, 0.0, 1.0)
+	_is_pumping_active = is_pumping
+
+
+func trigger_mechanic_pump_stroke() -> void:
+	_pump_stroke_t = 0.20
+	_squash_amp = maxf(_squash_amp, 0.16)
+	if _air_puff_particles != null and _workshop_root != null and not (GameManager != null and GameManager.is_reduced_motion()):
+		var scale_mul: float = GameManager.get_particle_scale_multiplier() if GameManager != null else 1.0
+		_air_puff_particles.global_position = _workshop_root.to_global(WORK_TIRE_POS_PUMP + Vector3(0.0, 0.12, 0.0))
+		_air_puff_particles.amount = maxi(2, int(round(5.0 * scale_mul)))
+		_air_puff_particles.restart()
+		_air_puff_particles.emitting = true
+
+
+func trigger_mechanic_mistake() -> void:
+	_mistake_flinch_t = 0.36
+	_squash_amp = maxf(_squash_amp, 0.20)
 
 
 func trigger_mechanic_celebrate() -> void:
+	_celebrate_t = 0.56
+	_squash_amp = maxf(_squash_amp, 0.26)
 	if _spark_particles != null:
 		var scale_mul: float = GameManager.get_particle_scale_multiplier() if GameManager != null else 1.0
+		_spark_particles.global_position = _char_root.global_position + Vector3(0.0, 0.72, 0.0) if (_char_root != null and _char_root.is_inside_tree()) else (SLOT_POSITIONS[0] + Vector3(0.0, 0.45, 0.0))
 		_spark_particles.amount = maxi(3, int(round(12.0 * scale_mul)))
 		_spark_particles.restart()
 		_spark_particles.emitting = true
-	if GameManager != null and GameManager.is_reduced_motion():
-		return
-	if _char_bounce_tween != null and _char_bounce_tween.is_valid():
-		_char_bounce_tween.kill()
-	_char_root.scale = Vector3(1.22, 0.78, 1.22)
-	_char_bounce_tween = create_tween()
-	_char_bounce_tween.tween_property(_char_root, "scale", Vector3.ONE, 0.25) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func trigger_tire_explosion_fx() -> void:
+	_mistake_flinch_t = 0.62
+	_pump_psi_norm = 0.0
+	_is_pumping_active = false
+	_squash_amp = maxf(_squash_amp, 0.30)
 	if _smoke_particles != null:
 		var scale_mul: float = GameManager.get_particle_scale_multiplier() if GameManager != null else 1.0
+		if _mechanic_stage == MechanicStage.PUMP and _workshop_root != null and _workshop_root.is_inside_tree():
+			_smoke_particles.global_position = _workshop_root.to_global(WORK_TIRE_POS_PUMP + Vector3(0.0, 0.16, 0.0))
+		else:
+			_smoke_particles.global_position = SLOT_POSITIONS[0] + Vector3(0.0, 0.35, 0.0)
 		_smoke_particles.amount = maxi(4, int(round(14.0 * scale_mul)))
 		_smoke_particles.restart()
 		_smoke_particles.emitting = true
@@ -675,26 +2186,276 @@ func trigger_tire_explosion_fx() -> void:
 		camera_rig.trigger_micro_shake(0.75)
 
 
-func _process(delta: float) -> void:
-	if GameManager != null and GameManager.is_reduced_motion():
-		_char_body.position.y = 0.25
-		_char_arm_l.rotation = Vector3.ZERO
-		_char_arm_r.rotation = Vector3.ZERO
+func _get_station_target_pos() -> Vector3:
+	match _mechanic_stage:
+		MechanicStage.BOLTS:
+			return MECH_POS_STAGE1
+		MechanicStage.PATCH:
+			return MECH_POS_STAGE2
+		MechanicStage.PUMP:
+			return MECH_POS_STAGE3
+		_:
+			return MECH_POS_IDLE
+
+
+func _get_station_target_yaw_rad() -> float:
+	match _mechanic_stage:
+		MechanicStage.BOLTS:
+			return deg_to_rad(MECH_YAW_STAGE1_DEG)
+		MechanicStage.PATCH:
+			return deg_to_rad(MECH_YAW_STAGE2_DEG)
+		MechanicStage.PUMP:
+			return deg_to_rad(MECH_YAW_STAGE3_DEG)
+		_:
+			return deg_to_rad(MECH_YAW_IDLE_DEG)
+
+
+static func _place_hose_segment(seg: MeshInstance3D, p_a: Vector3, p_b: Vector3) -> void:
+	var diff: Vector3 = p_b - p_a
+	var length: float = diff.length()
+	if length < 0.01:
+		seg.visible = false
+		return
+	seg.visible = true
+	var y_axis: Vector3 = diff / length
+	var ref_v: Vector3 = Vector3.RIGHT if absf(y_axis.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
+	var z_axis: Vector3 = ref_v.cross(y_axis).normalized()
+	var x_axis: Vector3 = y_axis.cross(z_axis).normalized()
+	seg.transform = Transform3D(Basis(x_axis, y_axis * length, z_axis), (p_a + p_b) * 0.5)
+
+
+func _update_mechanic_animation(delta: float, reduced_motion: bool) -> void:
+	if _char_root == null or _char_body == null:
 		return
 
-	_anim_t += delta
-	var breath: float = sin(_anim_t * 1.35)
-	_char_body.position.y = 0.25 + breath * 0.012
-	_char_head.rotation.x = breath * 0.03
-	if _mechanic_working:
-		var work_swing: float = sin(_anim_t * 11.0)
-		_char_arm_r.rotation.x = -0.75 + work_swing * 0.45
-		_char_arm_l.rotation.x = -0.35 - work_swing * 0.20
-	else:
-		_char_arm_l.rotation.x = breath * 0.05
-		_char_arm_r.rotation.x = -breath * 0.05
+	_bolt_punch_t = maxf(0.0, _bolt_punch_t - delta)
+	_patch_slam_t = maxf(0.0, _patch_slam_t - delta)
+	_pump_stroke_t = maxf(0.0, _pump_stroke_t - delta)
+	_mistake_flinch_t = maxf(0.0, _mistake_flinch_t - delta)
+	_celebrate_t = maxf(0.0, _celebrate_t - delta)
+	_squash_amp = maxf(0.0, _squash_amp - delta * 1.45)
 
+	var target_pos: Vector3 = _get_station_target_pos()
+	var target_yaw: float = _get_station_target_yaw_rad()
+
+	if reduced_motion:
+		_char_root.position = target_pos
+		_char_root.rotation = Vector3(0.0, target_yaw, 0.0)
+		_char_root.scale = Vector3.ONE
+		_char_body.position = Vector3(0.0, 0.25, 0.0)
+		_char_body.rotation = Vector3.ZERO
+		_char_head.rotation = Vector3.ZERO
+		_char_leg_l.rotation = Vector3.ZERO
+		_char_leg_r.rotation = Vector3.ZERO
+		var rm_arm_x: float = 0.0 if _mechanic_stage == MechanicStage.IDLE else 1.05
+		_char_arm_l.rotation = Vector3(rm_arm_x * 0.75, 0.0, 0.0)
+		_char_arm_r.rotation = Vector3(rm_arm_x, 0.0, 0.0)
+		_sync_mechanic_props(false)
+		return
+
+	# 1. Lokomosi antar stasiun (berlari lincah dengan ayunan kaki & arah hadap)
+	var to_target: Vector3 = target_pos - _char_root.position
+	var horiz_dist: float = Vector2(to_target.x, to_target.z).length()
+	var is_moving: bool = horiz_dist > 0.045
+	if is_moving:
+		var step_dist: float = minf(horiz_dist, 3.8 * delta)
+		var dir_xz := Vector2(to_target.x, to_target.z) / maxf(0.0001, horiz_dist)
+		_char_root.position.x += dir_xz.x * step_dist
+		_char_root.position.z += dir_xz.y * step_dist
+		_char_root.position.y = lerpf(_char_root.position.y, target_pos.y, minf(1.0, delta * 14.0))
+		var move_yaw: float = atan2(-dir_xz.x, -dir_xz.y)
+		_char_root.rotation.y = lerp_angle(_char_root.rotation.y, move_yaw, minf(1.0, delta * 16.0))
+		_run_t += delta * 19.0
+	else:
+		_char_root.position = _char_root.position.lerp(target_pos, minf(1.0, delta * 16.0))
+		_char_root.rotation.y = lerp_angle(_char_root.rotation.y, target_yaw, minf(1.0, delta * 13.0))
+
+	# 2. Target pose tulang per state (satu pemilik tunggal agar tidak saling tabrak!)
+	var breath: float = sin(_anim_t * 1.9)
+	var body_y: float = 0.25 + breath * 0.012
+	var body_rot := Vector3.ZERO
+	var head_rot := Vector3(breath * 0.03, 0.0, 0.0)
+	var arm_l_rot := Vector3(breath * 0.06, 0.0, 0.0)
+	var arm_r_rot := Vector3(-breath * 0.06, 0.0, 0.0)
+	var leg_l_rot := Vector3.ZERO
+	var leg_r_rot := Vector3.ZERO
+
+	if is_moving:
+		# Lari kecil ceria menuju stasiun berikutnya
+		var stride: float = sin(_run_t)
+		body_y = 0.25 + absf(stride) * 0.055
+		body_rot = Vector3(-0.18, 0.0, stride * 0.07)
+		head_rot = Vector3(0.06, 0.0, -stride * 0.05)
+		leg_l_rot = Vector3(stride * 0.85, 0.0, 0.0)
+		leg_r_rot = Vector3(-stride * 0.85, 0.0, 0.0)
+		if _mechanic_stage == MechanicStage.PATCH:
+			# Menggendong ban mini dengan kedua tangan ke atas alas kerja
+			arm_l_rot = Vector3(1.18, 0.0, 0.22)
+			arm_r_rot = Vector3(1.18, 0.0, -0.22)
+		else:
+			arm_l_rot = Vector3(-stride * 0.72, 0.0, 0.0)
+			arm_r_rot = Vector3(stride * 0.72, 0.0, 0.0)
+	else:
+		match _mechanic_stage:
+			MechanicStage.IDLE:
+				# Siaga ramah di trotoar depan sambil menoleh kiri-kanan menanti pelanggan
+				head_rot = Vector3(breath * 0.03, sin(_anim_t * 1.05) * 0.30, 0.0)
+				arm_l_rot = Vector3(0.08 + breath * 0.05, 0.0, 0.05)
+				arm_r_rot = Vector3(0.18 - breath * 0.05, 0.0, -0.05)
+
+			MechanicStage.BOLTS:
+				# Tahap 1: Membungkuk di sisi roda Slot 1 memutar kunci pas pada tiap baut
+				var w_osc: float = sin(_anim_t * 9.5)
+				var punch: float = _bolt_punch_t / 0.24
+				body_y = 0.205 + absf(w_osc) * 0.012 - punch * 0.025
+				body_rot = Vector3(-0.30 - punch * 0.14, punch * 0.24, -punch * 0.08)
+				head_rot = Vector3(-0.16, -0.10 + punch * 0.12, 0.0)
+				leg_l_rot = Vector3(0.24, 0.0, 0.06)
+				leg_r_rot = Vector3(-0.22, 0.0, -0.06)
+				arm_l_rot = Vector3(0.82, 0.0, 0.14)
+				arm_r_rot = Vector3(1.30 + w_osc * 0.24 + punch * 0.65, 0.0, -0.14 - punch * 0.48)
+
+			MechanicStage.PATCH:
+				# Tahap 2: Berlutut condong di samping ban kerja mengetuk/menggosok & menekan karet tambal dengan palu karet
+				var tap_osc: float = sin(_anim_t * 11.0)
+				var slam: float = _patch_slam_t / 0.34
+				body_y = 0.195 + absf(tap_osc) * 0.014 - slam * 0.035
+				body_rot = Vector3(-0.36 - slam * 0.18, sin(_anim_t * 4.5) * 0.08, 0.0)
+				head_rot = Vector3(-0.18, sin(_anim_t * 4.5) * 0.16, 0.0)
+				leg_l_rot = Vector3(0.28, 0.0, 0.08)
+				leg_r_rot = Vector3(-0.26, 0.0, -0.08)
+				arm_l_rot = Vector3(1.02, 0.0, 0.18)
+				var mallet_swing: float = 1.48 + tap_osc * 0.44
+				if slam > 0.0:
+					mallet_swing = lerpf(0.95, 2.15, clampf((slam - 0.55) / 0.45, 0.0, 1.0)) if slam > 0.55 else 0.92
+				arm_r_rot = Vector3(mallet_swing, 0.0, -0.10)
+
+			MechanicStage.PUMP:
+				# Tahap 3: Berdiri di depan kompresor oranye mengarahkan nozzle & memompa angin berirama
+				var pump_active: bool = _is_pumping_active or _pump_stroke_t > 0.0
+				var p_osc: float = sin(_anim_t * 23.0) if pump_active else sin(_anim_t * 3.2) * 0.25
+				var p_amp: float = 1.0 if pump_active else 0.22
+				body_y = 0.220 + p_osc * 0.032 * p_amp
+				body_rot = Vector3(-0.22 - p_osc * 0.11 * p_amp, 0.0, p_osc * 0.05 * p_amp)
+				head_rot = Vector3(-0.10 + p_osc * 0.08 * p_amp, sin(_anim_t * 2.2) * 0.14, 0.0)
+				leg_l_rot = Vector3(0.16, 0.0, 0.05)
+				leg_r_rot = Vector3(-0.14, 0.0, -0.05)
+				arm_l_rot = Vector3(0.96 + p_osc * 0.26 * p_amp, 0.0, 0.14)
+				arm_r_rot = Vector3(1.18 + p_osc * 0.34 * p_amp, 0.0, -0.10)
+
+	# 3. Overlay ekspresi aksi singkat (kesalahan/ledakan atau selebrasi selesai!)
+	if _mistake_flinch_t > 0.0:
+		var flinch: float = clampf(_mistake_flinch_t / 0.36, 0.0, 1.0)
+		body_y += 0.03 * flinch
+		body_rot.x += 0.42 * flinch
+		head_rot.y = sin(_anim_t * 42.0) * 0.48 * flinch
+		arm_l_rot = Vector3(2.05 * flinch, 0.0, 0.38 * flinch)
+		arm_r_rot = Vector3(2.05 * flinch, 0.0, -0.38 * flinch)
+	elif _celebrate_t > 0.0:
+		var c_norm: float = 1.0 - clampf(_celebrate_t / 0.56, 0.0, 1.0)
+		var jump_arc: float = sin(c_norm * PI)
+		var wave: float = sin(_anim_t * 24.0) * 0.26
+		body_y = 0.25 + jump_arc * 0.16
+		body_rot = Vector3(0.08 * jump_arc, 0.0, wave * 0.22)
+		head_rot = Vector3(0.12 * jump_arc, 0.0, -wave * 0.25)
+		arm_l_rot = Vector3(2.85, 0.0, 0.48 + wave)
+		arm_r_rot = Vector3(2.85, 0.0, -0.48 + wave)
+		if not is_moving:
+			leg_l_rot = Vector3(-0.28 * jump_arc, 0.0, 0.10 * jump_arc)
+			leg_r_rot = Vector3(-0.28 * jump_arc, 0.0, -0.10 * jump_arc)
+
+	# Terapkan interpolasi mulus ke setiap tulang chibi
+	var k: float = minf(1.0, delta * 22.0)
+	_char_body.position.y = lerpf(_char_body.position.y, body_y, k)
+	_char_body.rotation = _char_body.rotation.lerp(body_rot, k)
+	_char_head.rotation = _char_head.rotation.lerp(head_rot, k)
+	_char_arm_l.rotation = _char_arm_l.rotation.lerp(arm_l_rot, k)
+	_char_arm_r.rotation = _char_arm_r.rotation.lerp(arm_r_rot, k)
+	_char_leg_l.rotation = _char_leg_l.rotation.lerp(leg_l_rot, k)
+	_char_leg_r.rotation = _char_leg_r.rotation.lerp(leg_r_rot, k)
+
+	# Squash & stretch elastis terkendali (selalu kembali tepat ke Vector3.ONE)
+	if _squash_amp > 0.002:
+		var sq_w: float = 1.0 + _squash_amp * 0.65
+		var sq_h: float = 1.0 - _squash_amp * 0.55
+		_char_root.scale = Vector3(sq_w, sq_h, sq_w)
+	else:
+		_char_root.scale = Vector3.ONE
+
+	_sync_mechanic_props(is_moving)
+
+
+func _sync_mechanic_props(is_moving: bool) -> void:
+	var carrying_tire: bool = is_moving and _mechanic_stage == MechanicStage.PATCH
+	var show_wrench: bool = (not carrying_tire) and (_mechanic_stage == MechanicStage.IDLE or _mechanic_stage == MechanicStage.BOLTS)
+	var show_mallet: bool = (not carrying_tire) and (_mechanic_stage == MechanicStage.PATCH)
+	var show_nozzle: bool = (not is_moving) and (_mechanic_stage == MechanicStage.PUMP)
+
+	if _char_wrench_mi != null:
+		_char_wrench_mi.visible = show_wrench
+	if _char_mallet_mi != null:
+		_char_mallet_mi.visible = show_mallet
+	if _char_nozzle_mi != null:
+		_char_nozzle_mi.visible = show_nozzle
+	if _char_carried_tire_mi != null:
+		_char_carried_tire_mi.visible = carrying_tire
+
+	# Ban kerja 3D di atas alas karet bengkel
+	if _work_tire_node != null:
+		var show_work_tire: bool = (_mechanic_stage == MechanicStage.PATCH and not carrying_tire) or (_mechanic_stage == MechanicStage.PUMP)
+		_work_tire_node.visible = show_work_tire
+		if show_work_tire:
+			var target_wt_pos: Vector3 = WORK_TIRE_POS_PUMP if _mechanic_stage == MechanicStage.PUMP else WORK_TIRE_POS_PATCH
+			_work_tire_node.position = _work_tire_node.position.lerp(target_wt_pos, 0.28)
+			if _work_tire_patch_mi != null:
+				_work_tire_patch_mi.visible = _patch_applied_visual or (_mechanic_stage == MechanicStage.PUMP)
+			if _work_tire_mesh != null:
+				if _mechanic_stage == MechanicStage.PATCH:
+					var slam_sq: float = clampf(_patch_slam_t / 0.34, 0.0, 1.0)
+					_work_tire_mesh.scale = Vector3(1.12 + slam_sq * 0.12, 0.68 - slam_sq * 0.16, 1.12 + slam_sq * 0.12)
+				else:
+					# Mengembang secara visual mengikuti PSI pompa + denyut hembusan angin!
+					var inflate_t: float = clampf(_pump_psi_norm / 0.72, 0.0, 1.15)
+					var pulse: float = clampf(_pump_stroke_t / 0.20, 0.0, 1.0) * 0.10
+					var sx: float = lerpf(1.18, 1.02, minf(1.0, inflate_t)) + pulse
+					var sy: float = lerpf(0.48, 1.16, minf(1.0, inflate_t)) + pulse * 1.1
+					_work_tire_mesh.scale = Vector3(sx, sy, sx)
+
+	# Selang udara kompresor oranye melengkung dinamis ke nozzle di tangan mekanik
+	if _air_hose_seg1 != null and _air_hose_seg2 != null:
+		if show_nozzle and _char_nozzle_mi != null and _char_nozzle_mi.is_inside_tree() and _workshop_root != null:
+			var p_start: Vector3 = COMPRESSOR_HOSE_ANCHOR
+			var p_end: Vector3 = _workshop_root.to_local(_char_nozzle_mi.global_position)
+			var sag_vibe: float = sin(_anim_t * 28.0) * 0.018 if (_is_pumping_active or _pump_stroke_t > 0.0) else 0.0
+			var p_mid: Vector3 = (p_start + p_end) * 0.5 + Vector3(0.0, -0.11 + sag_vibe, 0.04)
+			_place_hose_segment(_air_hose_seg1, p_start, p_mid)
+			_place_hose_segment(_air_hose_seg2, p_mid, p_end)
+		else:
+			_air_hose_seg1.visible = false
+			_air_hose_seg2.visible = false
+
+
+func _process(delta: float) -> void:
+	var reduced_motion: bool = GameManager != null and GameManager.is_reduced_motion()
+	if not reduced_motion:
+		_anim_t += delta
+
+	_update_mechanic_animation(delta, reduced_motion)
+	_update_rolling_door(delta, reduced_motion)
+	_update_river_animation(delta, reduced_motion)
+
+	if reduced_motion:
+		return
+
+	if _lamp_glow_halo != null:
+		var halo_pulse: float = 1.0 + sin(_anim_t * 2.2) * 0.08
+		_lamp_glow_halo.scale = Vector3(halo_pulse, halo_pulse, 1.0)
 	if _pet_cat_node != null and _pet_cat_node.visible:
 		_pet_cat_node.scale.y = 1.0 + sin(_anim_t * 1.8) * 0.03
 	if _pet_rooster_node != null and _pet_rooster_node.visible and _pet_rooster_head != null:
 		_pet_rooster_head.rotation.x = sin(_anim_t * 3.4) * 0.14
+	if _pet_shiba_node != null and _pet_shiba_node.visible and _pet_shiba_tail != null:
+		_pet_shiba_tail.rotation.z = sin(_anim_t * 7.5) * 0.32
+	if _pet_parrot_node != null and _pet_parrot_node.visible and _pet_parrot_body != null:
+		_pet_parrot_body.rotation.x = sin(_anim_t * 2.8) * 0.10
+		_pet_parrot_body.position.y = 0.35 + absf(sin(_anim_t * 2.8)) * 0.015

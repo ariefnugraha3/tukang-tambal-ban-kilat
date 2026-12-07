@@ -12,13 +12,9 @@ config_version=5
 
 config/name="Tukang Tambal Ban Kilat"
 run/main_scene="res://scenes/Main.tscn"
+config/quit_on_go_back=false
 config/features=PackedStringArray("4.7", "GL Compatibility", "Mobile")
 config/icon="res://icon.svg"
-config/quit_on_go_back=false
-
-[audio]
-
-buses/default_bus_layout="res://default_bus_layout.tres"
 
 [autoload]
 
@@ -31,13 +27,13 @@ GameManager="*res://autoload/GameManager.gd"
 
 window/size/viewport_width=540
 window/size/viewport_height=960
-window/handheld/orientation=1
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep_width"
+window/handheld/orientation=1
 
 [gui]
 
-theme/custom_font="res://assets/fonts/Nunito-Bold.ttf"
+theme/custom_font="res://assets/fonts/BalsamiqSans-Bold.ttf"
 
 [physics]
 

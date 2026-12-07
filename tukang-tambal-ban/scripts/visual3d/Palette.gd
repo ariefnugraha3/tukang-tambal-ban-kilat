@@ -35,18 +35,47 @@ const SKIN_WARM: Color = Color("F4C29F")
 
 const TENT_BLUE: Color = Color("487EA8")
 const TENT_BLUE_ALT: Color = Color("FFFBF5")
+const TENT_EMERALD: Color = Color("54916A")
+const TENT_EMERALD_ALT: Color = Color("DCE8D3")
 const TENT_PECEL_ORANGE: Color = Color("EB8228")
 const TENT_PECEL_YELLOW: Color = Color("FCE38A")
 const TENT_BAJA_RED: Color = Color("C84337")
 const TENT_BAJA_TRIM: Color = Color("D6CFC4")
+const TENT_RETRO_MINT: Color = Color("7EC4B0")
+const TENT_RETRO_CORAL: Color = Color("E07A5F")
 const TENT_SULTAN_DARK: Color = Color("2A2320")
 const TENT_SULTAN_GOLD: Color = Color("F5B301")
+const TENT_BALAP_RED: Color = Color("C6342C")
+const TENT_BALAP_CREAM: Color = Color("FAF1DF")
+
+const ENAMEL_NAVY: Color = Color("365A7D")
+const SHIBA_TAN: Color = Color("D88B44")
+const PARROT_TEAL: Color = Color("3E9B8B")
+const BENSIN_AMBER: Color = Color("E8A636")
+const LANTERN_RED: Color = Color("D64538")
 
 const OJOL_GREEN: Color = Color("3BA55D")
 const ANGKOT_BLUE: Color = Color("3B9AD9")
 const TRUK_YELLOW: Color = Color("F2B632")
 const VIP_DARK: Color = Color("332924")
-const GLASS_TINT: Color = Color(0.78, 0.88, 0.91, 0.72)
+const GLASS_TINT: Color = Color(0.24, 0.37, 0.44, 0.86)
+const GLASS_GLARE: Color = Color(0.95, 0.98, 1.0, 0.45)
+
+# Warna lingkungan & dedaunan hangat bergradasi (lebih kaya & dimensional)
+const GRASS_SOFT: Color = Color("B8CE99")
+const GRASS_DARK: Color = Color("99B47A")
+const LEAF_DEEP: Color = Color("5C9467")
+const LEAF_MID: Color = Color("7EB684")
+const LEAF_LIGHT: Color = Color("AED9A8")
+const HEDGE_GREEN: Color = Color("6B9E70")
+const CURB_DARK: Color = Color("544943")
+const CURB_LIGHT: Color = Color("EAE0CF")
+const ASPHALT_TRACK: Color = Color("4A423C")
+const SIDEWALK_TILE_ALT: Color = Color("D5C0A3")
+const NEIGHBOR_CREAM: Color = Color("E8DAC2")
+const NEIGHBOR_TERRACOTTA: Color = Color("CFA084")
+const NEIGHBOR_SAGE: Color = Color("C5D3BE")
+const AO_WARM: Color = Color(0.26, 0.16, 0.09, 1.0)
 
 # Warna aksen UI Cozy & Estetik (lembut, hangat, bebas outline kartun kasar)
 const UI_EMERALD: Color = Color("5C9A72")
@@ -78,9 +107,9 @@ static var _ui_theme: Theme = null
 static func _ensure_fonts() -> void:
 	if _font_display != null:
 		return
-	_font_display = load("res://assets/fonts/Nunito-ExtraBold.ttf") as FontFile
-	_font_bold = load("res://assets/fonts/Nunito-Bold.ttf") as FontFile
-	_font_medium = load("res://assets/fonts/Nunito-SemiBold.ttf") as FontFile
+	_font_display = load("res://assets/fonts/Chewy-Regular.ttf") as FontFile
+	_font_bold = load("res://assets/fonts/BalsamiqSans-Bold.ttf") as FontFile
+	_font_medium = load("res://assets/fonts/BalsamiqSans-Regular.ttf") as FontFile
 
 	_ui_theme = Theme.new()
 	if _font_bold != null:

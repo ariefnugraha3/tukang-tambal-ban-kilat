@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://bmxpkrwomnae4"
-path="res://.godot/imported/Nunito-ExtraBold.ttf-594753cc93381d41429b036c2db26ee9.fontdata"
+uid="uid://b181xdg8mvjwh"
+path="res://.godot/imported/BalsamiqSans-Bold.ttf-24a5245c156d9bc0f0663638ba10ff17.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/Nunito-ExtraBold.ttf"
-dest_files=["res://.godot/imported/Nunito-ExtraBold.ttf-594753cc93381d41429b036c2db26ee9.fontdata"]
+source_file="res://assets/fonts/BalsamiqSans-Bold.ttf"
+dest_files=["res://.godot/imported/BalsamiqSans-Bold.ttf-24a5245c156d9bc0f0663638ba10ff17.fontdata"]
 
 [params]
 

@@ -8,6 +8,8 @@ extends Node
 const MAX_SLOTS: int = 3
 const TURBO_COOLDOWN_SEC: float = 30.0
 const OVERTIME_BONUS_SEC: float = 20.0
+const QUEUE_ADVANCE_PATIENCE_BONUS_RATIO: float = 0.15
+const SERVICE_START_PATIENCE_BONUS_RATIO: float = 0.30
 
 var workshop: WorkshopScene3D = null
 var ui: UIManager = null
@@ -20,6 +22,8 @@ var _turbo_cooldown: float = 0.0
 var _overtime_used: bool = false
 var _revive_used: bool = false
 var _awaiting_end_prompt: bool = false
+var _awaiting_interstitial: bool = false
+var _music_rush_active: bool = false
 var _warmup_done: bool = false
 var _rng := RandomNumberGenerator.new()
 
@@ -51,7 +55,10 @@ func _run_startup_warmup() -> void:
 		await get_tree().process_frame
 	if AudioManager != null:
 		AudioManager.ensure_all_sfx_ready()
+		AudioManager.set_music_mode("menu", true)
+		AudioManager.start_music()
 	workshop.finish_shader_warmup()
+	workshop.set_rolling_door_closed(true, true)
 	ui.show_loading_curtain(false)
 	_warmup_done = true
 	ui.show_main_menu()
@@ -73,16 +80,19 @@ func _connect_signals() -> void:
 	ui.continue_to_shop_requested.connect(_on_continue_to_shop)
 	ui.next_day_requested.connect(start_new_shift)
 	ui.return_to_menu_requested.connect(_on_return_to_menu)
+	ui.shop_visibility_changed.connect(_on_shop_visibility_changed)
 
 	ui.stage_1.stage_completed.connect(_on_stage1_completed)
 	ui.stage_1.mistake_occurred.connect(_on_stage1_mistake)
 	ui.stage_1.bolt_progress_feedback.connect(_on_bolt_feedback)
+	ui.stage_1.bolt_unscrewed.connect(_on_stage1_bolt_unscrewed)
 
 	ui.stage_2.stage_completed.connect(_on_stage2_completed)
 	ui.stage_2.mistake_occurred.connect(_on_stage2_mistake)
 
 	ui.stage_3.stage_completed.connect(_on_stage3_completed)
 	ui.stage_3.overpressure_exploded.connect(_on_stage3_exploded)
+	ui.stage_3.pump_stroke.connect(_on_stage3_pump_stroke)
 
 	if AdsManager != null:
 		AdsManager.rewarded_ad_completed.connect(_on_rewarded_ad_completed)
@@ -101,12 +111,18 @@ func start_new_shift() -> void:
 	_overtime_used = false
 	_revive_used = false
 	_awaiting_end_prompt = false
+	_awaiting_interstitial = false
+	_music_rush_active = false
 
 	GameManager.start_shift()
 	ui.show_gameplay_hud()
 	ui.update_shift_timer(_shift_time_left)
 	ui.update_turbo_button(0.0, false)
-	workshop.set_mechanic_working(false)
+	workshop.reset_mechanic_to_idle()
+	workshop.set_rolling_door_closed(false, false)
+	if AudioManager != null:
+		AudioManager.start_music()
+		AudioManager.set_music_mode("gameplay")
 
 
 func _clear_all_queued_vehicles() -> void:
@@ -115,8 +131,9 @@ func _clear_all_queued_vehicles() -> void:
 			_queue[i].deactivate_to_pool()
 			_queue[i] = null
 	for v: Vehicle3D in workshop.vehicle_pool:
-		if v.visible:
-			v.deactivate_to_pool()
+		v.deactivate_to_pool()
+	if ui != null:
+		ui.hide_all_patience_bars()
 
 
 func _process(delta: float) -> void:
@@ -126,6 +143,12 @@ func _process(delta: float) -> void:
 	_elapsed_shift_time += delta
 	_shift_time_left = maxf(0.0, _shift_time_left - delta)
 	ui.update_shift_timer(_shift_time_left)
+
+	var want_rush: bool = _shift_time_left <= 15.0 and _shift_time_left > 0.0
+	if want_rush != _music_rush_active:
+		_music_rush_active = want_rush
+		if AudioManager != null:
+			AudioManager.set_music_mode("rush" if want_rush else "gameplay")
 
 	if _turbo_cooldown > 0.0:
 		_turbo_cooldown = maxf(0.0, _turbo_cooldown - delta)
@@ -156,6 +179,9 @@ func _process(delta: float) -> void:
 
 	ui.update_patience_bars(_queue, workshop.camera_rig.camera, _elapsed_shift_time)
 
+	if ui.stage_3.visible:
+		workshop.update_mechanic_pump(ui.stage_3.get_psi_norm(), ui.stage_3.is_actively_pumping())
+
 	# Cek akhir waktu shift
 	if _shift_time_left <= 0.0:
 		_handle_shift_timer_expired()
@@ -184,25 +210,40 @@ func _try_spawn_vehicle() -> bool:
 	return true
 
 
+func _apply_patience_bonus(v: Vehicle3D, ratio: float, popup_text: String, pop_intensity: float = 0.30) -> void:
+	if v == null or v.patience_remaining >= v.patience_max:
+		return
+	var before_p: float = v.patience_remaining
+	var bonus_p: float = v.patience_max * ratio
+	v.patience_remaining = minf(v.patience_max, v.patience_remaining + bonus_p)
+	if v.patience_remaining - before_p > 0.05:
+		v.play_squash_pop(pop_intensity)
+		ui.spawn_floating_text(popup_text, v.get_label_world_pos(), workshop.camera_rig.camera, Palette.UI_EMERALD)
+
+
 func _begin_work_on_slot1() -> void:
 	var v: Vehicle3D = _queue[0]
 	if v == null:
 		ui.set_active_stage(0)
 		workshop.set_mechanic_working(false)
 		return
-	workshop.set_mechanic_working(true)
+	if not v.has_started_service:
+		v.has_started_service = true
+		_apply_patience_bonus(v, SERVICE_START_PATIENCE_BONUS_RATIO, "+30% Sabar!", 0.35)
 	if v.vehicle_id == "V01":
 		# Sepeda Onthel langsung masuk Tahap 2 (GDD §2.2 & §3.1)
 		v.is_working_stage = 2
+		workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PATCH, v.vehicle_id)
 		ui.set_active_stage(2)
 		ui.stage_2.setup(float(v.config["bar_speed"]), GameManager.get_bar_speed_multiplier())
 	else:
 		v.is_working_stage = 1
+		workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.BOLTS, v.vehicle_id)
 		ui.set_active_stage(1)
 		ui.stage_1.setup(int(v.config["bolts"]))
 
 
-func _compact_queue_and_advance() -> void:
+func _compact_queue_and_advance(force_resume_slot1: bool = false) -> void:
 	var packed: Array[Vehicle3D] = []
 	for i: int in MAX_SLOTS:
 		if _queue[i] != null:
@@ -215,11 +256,16 @@ func _compact_queue_and_advance() -> void:
 			v.slot_index = i
 			if prev_slot != i:
 				v.move_to_world_pos(WorkshopScene3D.SLOT_POSITIONS[i], 0.36)
+				# Maju antrean (masih menunggu, i > 0): +15% sabar.
+				# Jika masuk Slot 1 (i == 0 / mulai dilayani), cukup +30% di _begin_work_on_slot1 (bukan 45%).
+				if prev_slot > i and i > 0:
+					_apply_patience_bonus(v, QUEUE_ADVANCE_PATIENCE_BONUS_RATIO, "+15% Sabar!", 0.25)
 		else:
 			_queue[i] = null
 
 	if _queue[0] != null:
-		_begin_work_on_slot1()
+		if force_resume_slot1 or not _queue[0].has_started_service:
+			_begin_work_on_slot1()
 	else:
 		ui.set_active_stage(0)
 		workshop.set_mechanic_working(false)
@@ -268,6 +314,7 @@ func _handle_impatient_vehicles(lost_indices: Array[int]) -> void:
 
 	if slot1_lost:
 		ui.set_active_stage(0)
+		workshop.trigger_mechanic_mistake()
 	_compact_queue_and_advance()
 
 
@@ -277,6 +324,8 @@ func _handle_reputation_depleted() -> void:
 	if not _revive_used:
 		_awaiting_end_prompt = true
 		GameManager.push_pause_reason("modal")
+		if AudioManager != null:
+			AudioManager.set_music_mode("ducked")
 		ui.open_revive_prompt()
 	else:
 		_end_shift(true)
@@ -287,6 +336,8 @@ func _handle_shift_timer_expired() -> void:
 		_awaiting_end_prompt = true
 		ui.stage_3.reset_hold_state()
 		GameManager.push_pause_reason("modal")
+		if AudioManager != null:
+			AudioManager.set_music_mode("ducked")
 		ui.open_overtime_prompt()
 	else:
 		_end_shift(false)
@@ -294,11 +345,15 @@ func _handle_shift_timer_expired() -> void:
 
 func _end_shift(is_bankrupt: bool) -> void:
 	_awaiting_end_prompt = false
+	_music_rush_active = false
 	ui.set_active_stage(0)
-	workshop.set_mechanic_working(false)
+	workshop.reset_mechanic_to_idle()
+	workshop.set_rolling_door_closed(true, false)
 	_clear_all_queued_vehicles()
 	GameManager.clear_pause_reasons()
 	GameManager.finish_shift(is_bankrupt)
+	if AudioManager != null:
+		AudioManager.set_music_mode("ducked")
 	ui.open_daily_recap(GameManager.get_current_day(), GameManager.shift_earned_money, GameManager.shift_vehicles_served, is_bankrupt)
 
 
@@ -310,12 +365,21 @@ func _on_stage1_completed() -> void:
 		return
 	v.play_squash_pop(0.75)
 	v.is_working_stage = 2
+	workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PATCH, v.vehicle_id)
 	ui.set_active_stage(2)
 	ui.stage_2.setup(float(v.config["bar_speed"]), GameManager.get_bar_speed_multiplier())
 
 
+func _on_stage1_bolt_unscrewed(_bolt_idx: int, _remaining: int) -> void:
+	workshop.trigger_mechanic_bolt_turn()
+	var v: Vehicle3D = _queue[0]
+	if v != null:
+		v.play_squash_pop(0.24)
+
+
 func _on_stage1_mistake(_reason: String) -> void:
 	workshop.camera_rig.trigger_micro_shake(0.38)
+	workshop.trigger_mechanic_mistake()
 	var v: Vehicle3D = _queue[0]
 	if v != null:
 		ui.spawn_floating_text("SALAH URUT!", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
@@ -333,15 +397,19 @@ func _on_stage2_completed(is_perfect: bool) -> void:
 		return
 	v.stage2_perfect = is_perfect
 	v.play_squash_pop(0.9 if is_perfect else 0.6)
+	workshop.trigger_mechanic_patch_slam(is_perfect)
 	if is_perfect:
 		ui.spawn_floating_text("PERFECT! +25%", v.get_label_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD)
 	v.is_working_stage = 3
+	workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP, v.vehicle_id)
 	ui.set_active_stage(3)
 	ui.stage_3.setup(v.vehicle_id, is_perfect)
+	workshop.update_mechanic_pump(ui.stage_3.get_psi_norm(), false)
 
 
 func _on_stage2_mistake(_reason: String) -> void:
 	workshop.camera_rig.trigger_micro_shake(0.45)
+	workshop.trigger_mechanic_mistake()
 	var v: Vehicle3D = _queue[0]
 	if v != null:
 		if v.vehicle_id == "V07":
@@ -349,6 +417,11 @@ func _on_stage2_mistake(_reason: String) -> void:
 			ui.spawn_floating_text("VIP KESAL! -3d", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
 		else:
 			ui.spawn_floating_text("MELESET!", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
+
+
+func _on_stage3_pump_stroke(psi_norm: float) -> void:
+	workshop.update_mechanic_pump(psi_norm, true)
+	workshop.trigger_mechanic_pump_stroke()
 
 
 func _on_stage3_completed() -> void:
@@ -376,23 +449,45 @@ func _on_stage3_exploded() -> void:
 
 func _on_pause_requested() -> void:
 	if not GameManager.is_shift_active:
+		if ui != null and ui.hud_root.visible and not ui.has_open_modal():
+			_on_return_to_menu()
 		return
 	ui.stage_3.reset_hold_state()
 	GameManager.push_pause_reason("pause_menu")
+	if AudioManager != null:
+		AudioManager.set_music_mode("ducked")
 	ui.open_pause()
 
 
 func _on_resume_requested() -> void:
 	ui.hide_pause_modal()
 	GameManager.pop_pause_reason("pause_menu")
+	if AudioManager != null:
+		AudioManager.set_music_mode("rush" if _music_rush_active else "gameplay")
 
 
 func _on_return_to_menu() -> void:
 	_clear_all_queued_vehicles()
+	workshop.reset_mechanic_to_idle()
+	workshop.set_rolling_door_closed(true, false)
+	_awaiting_end_prompt = false
+	_awaiting_interstitial = false
+	_music_rush_active = false
 	GameManager.is_shift_active = false
 	GameManager.clear_pause_reasons()
 	SaveManager.save_now()
+	if AudioManager != null:
+		AudioManager.set_music_mode("menu")
 	ui.show_main_menu()
+
+
+func _on_shop_visibility_changed(is_open: bool) -> void:
+	if workshop == null:
+		return
+	if is_open:
+		workshop.set_rolling_door_closed(false, false)
+	elif not GameManager.is_shift_active and ui != null and ui.main_menu_panel.visible:
+		workshop.set_rolling_door_closed(true, false)
 
 
 func _has_any_queued_vehicle() -> bool:
@@ -437,6 +532,8 @@ func _on_rewarded_ad_completed(reward_type: String) -> void:
 	match reward_type:
 		"turbo":
 			GameManager.pop_pause_reason("ad")
+			if AudioManager != null:
+				AudioManager.set_music_mode("rush" if _music_rush_active else "gameplay")
 			_turbo_cooldown = TURBO_COOLDOWN_SEC
 			var completed_any: bool = false
 			for i: int in MAX_SLOTS:
@@ -454,6 +551,9 @@ func _on_rewarded_ad_completed(reward_type: String) -> void:
 			_shift_time_left += OVERTIME_BONUS_SEC
 			_awaiting_end_prompt = false
 			GameManager.pop_pause_reason("modal")
+			_music_rush_active = _shift_time_left <= 15.0
+			if AudioManager != null:
+				AudioManager.set_music_mode("rush" if _music_rush_active else "gameplay")
 			ui.update_shift_timer(_shift_time_left)
 		"revive":
 			GameManager.revive_reputation()
@@ -462,10 +562,14 @@ func _on_rewarded_ad_completed(reward_type: String) -> void:
 					_queue[i].patience_remaining = _queue[i].patience_max
 			_awaiting_end_prompt = false
 			GameManager.pop_pause_reason("modal")
+			if AudioManager != null:
+				AudioManager.set_music_mode("rush" if _music_rush_active else "gameplay")
+			_compact_queue_and_advance(true)
 		"double_salary":
 			var bonus: int = GameManager.double_shift_earnings()
 			if AudioManager != null:
 				AudioManager.play_sfx("cash_register")
+				AudioManager.set_music_mode("ducked")
 			ui.recap_earned_label.text = "%s (+2x BONUS!)" % GameManager.format_rp(GameManager.shift_earned_money)
 			if bonus > 0:
 				ui.recap_double_btn.disabled = true
@@ -474,6 +578,8 @@ func _on_rewarded_ad_completed(reward_type: String) -> void:
 func _on_rewarded_ad_failed(reward_type: String, _reason: String) -> void:
 	if reward_type == "turbo":
 		GameManager.pop_pause_reason("ad")
+		if AudioManager != null:
+			AudioManager.set_music_mode("rush" if _music_rush_active else "gameplay")
 	elif reward_type == "overtime":
 		GameManager.pop_pause_reason("modal")
 		_end_shift(false)
@@ -483,9 +589,17 @@ func _on_rewarded_ad_failed(reward_type: String, _reason: String) -> void:
 
 
 func _on_continue_to_shop() -> void:
+	if _awaiting_interstitial:
+		return
+	_awaiting_interstitial = true
 	AdsManager.show_interstitial_if_eligible(GameManager.get_current_day(), GameManager.is_ads_removed())
 
 
 func _on_interstitial_closed() -> void:
+	if not _awaiting_interstitial:
+		return
+	_awaiting_interstitial = false
 	GameManager.advance_to_next_day()
+	if AudioManager != null:
+		AudioManager.set_music_mode("ducked")
 	ui.open_shop(true)

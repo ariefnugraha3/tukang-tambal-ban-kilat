@@ -2,8 +2,8 @@ class_name UIManager
 extends Node
 
 ## UIManager: Mengelola seluruh antarmuka portrait 540x960 (CanvasLayer hierarchy),
-## safe-area Android, tipografi Nunito (SIL OFL 1.1) yang hangat, estetik, cozy,
-## dan mudah terbaca (tanpa outline kartun kasar atau kotak bertumpuk berlebihan).
+## safe-area Android, tipografi komedi Chewy (Apache 2.0) & Balsamiq Sans (SIL OFL 1.1)
+## yang lucu, ekspresif, gratis komersial, dan tetap mudah terbaca di layar ponsel.
 
 signal start_shift_requested()
 signal pause_requested()
@@ -16,6 +16,127 @@ signal overtime_declined()
 signal continue_to_shop_requested()
 signal next_day_requested()
 signal return_to_menu_requested()
+signal shop_visibility_changed(is_open: bool)
+
+
+class RollingDoorBackdrop:
+	extends Control
+
+	var _sb_shadow: StyleBoxFlat = null
+	var _sb_hood: StyleBoxFlat = null
+	var _sb_rail: StyleBoxFlat = null
+	var _sb_bar: StyleBoxFlat = null
+	var _sb_handle: StyleBoxFlat = null
+	var _sb_lock: StyleBoxFlat = null
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_sb_shadow = StyleBoxFlat.new()
+		_sb_shadow.bg_color = Color(0.18, 0.12, 0.08, 0.22)
+		_sb_shadow.corner_radius_top_left = 16
+		_sb_shadow.corner_radius_top_right = 16
+		_sb_shadow.corner_radius_bottom_left = 12
+		_sb_shadow.corner_radius_bottom_right = 12
+
+		_sb_hood = StyleBoxFlat.new()
+		_sb_hood.bg_color = Color("52626C")
+		_sb_hood.border_color = Color("344047")
+		_sb_hood.set_border_width_all(2)
+		_sb_hood.border_width_bottom = 5
+		_sb_hood.corner_radius_top_left = 14
+		_sb_hood.corner_radius_top_right = 14
+		_sb_hood.corner_radius_bottom_left = 4
+		_sb_hood.corner_radius_bottom_right = 4
+
+		_sb_rail = StyleBoxFlat.new()
+		_sb_rail.bg_color = Color("4A5861")
+		_sb_rail.border_color = Color("344047")
+		_sb_rail.set_border_width_all(2)
+
+		_sb_bar = StyleBoxFlat.new()
+		_sb_bar.bg_color = Color("48565F")
+		_sb_bar.border_color = Color("344047")
+		_sb_bar.set_border_width_all(2)
+		_sb_bar.border_width_bottom = 4
+		_sb_bar.corner_radius_bottom_left = 10
+		_sb_bar.corner_radius_bottom_right = 10
+
+		_sb_handle = StyleBoxFlat.new()
+		_sb_handle.bg_color = Color("2D373D")
+		_sb_handle.border_color = Color("8698A2")
+		_sb_handle.set_border_width_all(1)
+		_sb_handle.set_corner_radius_all(4)
+
+		_sb_lock = StyleBoxFlat.new()
+		_sb_lock.bg_color = Palette.ACCENT_GOLD
+		_sb_lock.border_color = Color("6E4B18")
+		_sb_lock.set_border_width_all(2)
+		_sb_lock.set_corner_radius_all(4)
+
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		if w < 40.0 or h < 80.0:
+			return
+
+		var hood_h: float = 48.0
+		var bar_h: float = 26.0
+		var rail_w: float = 11.0
+		var body_x: float = rail_w
+		var body_w: float = w - rail_w * 2.0
+		var body_top: float = hood_h - 3.0
+		var body_bot: float = h - bar_h + 2.0
+
+		# 1. Bayangan lembut di belakang rangka rolling door
+		draw_style_box(_sb_shadow, Rect2(Vector2(2.0, 6.0), Vector2(w, h - 2.0)))
+
+		# 2. Latar dasar & bilah besi bergelombang horizontal (slats rolling door)
+		draw_rect(Rect2(body_x, body_top, body_w, maxf(1.0, body_bot - body_top)), Color("C8D5DA"))
+		var slat_h: float = 18.0
+		var y_cur: float = body_top
+		var slat_idx: int = 0
+		while y_cur < body_bot:
+			var seg_h: float = minf(slat_h, body_bot - y_cur)
+			var face_col: Color = Color("D8E3E7") if (slat_idx % 2 == 0) else Color("CCD9DE")
+			draw_rect(Rect2(body_x, y_cur, body_w, seg_h), face_col)
+			if seg_h >= 5.0:
+				draw_rect(Rect2(body_x, y_cur, body_w, 3.0), Color("EDF3F5"))
+			if seg_h >= 12.0:
+				draw_rect(Rect2(body_x, y_cur + seg_h - 4.0, body_w, 4.0), Color("9BAEB7"))
+				draw_rect(Rect2(body_x, y_cur + seg_h - 1.5, body_w, 1.5), Color("758891"))
+			y_cur += slat_h
+			slat_idx += 1
+
+		# Bayangan alur vertikal halus di tepi kiri-kanan bilah (masuk ke dalam rel)
+		draw_rect(Rect2(body_x, body_top, 5.0, maxf(1.0, body_bot - body_top)), Color(0.18, 0.23, 0.27, 0.22))
+		draw_rect(Rect2(body_x + body_w - 5.0, body_top, 5.0, maxf(1.0, body_bot - body_top)), Color(0.18, 0.23, 0.27, 0.22))
+		draw_rect(Rect2(body_x, body_top, body_w, 6.0), Color(0.16, 0.21, 0.25, 0.22))
+
+		# 3. Rel pemandu besi vertikal di sisi kiri & kanan
+		draw_style_box(_sb_rail, Rect2(2.0, body_top - 2.0, rail_w, maxf(1.0, body_bot - body_top + 4.0)))
+		draw_style_box(_sb_rail, Rect2(w - rail_w - 2.0, body_top - 2.0, rail_w, maxf(1.0, body_bot - body_top + 4.0)))
+
+		# 4. Kotak gulungan atas (Rolling Door Hood) + paku keling sudut
+		draw_style_box(_sb_hood, Rect2(0.0, 0.0, w, hood_h))
+		for rx: float in [10.0, w - 10.0]:
+			for ry: float in [10.0, hood_h - 12.0]:
+				draw_circle(Vector2(rx, ry), 2.6, Color("8EA1AB"))
+
+		# 5. Palang kunci bawah + 2 gagang tarik + gembok emas mungil di tengah
+		draw_style_box(_sb_bar, Rect2(2.0, h - bar_h, w - 4.0, bar_h))
+		draw_rect(Rect2(6.0, h - bar_h + 2.0, w - 12.0, 2.0), Color("788B95"))
+		var handle_w: float = 54.0
+		var handle_h: float = 10.0
+		var handle_y: float = h - bar_h * 0.5 - handle_h * 0.5 - 1.0
+		draw_style_box(_sb_handle, Rect2(44.0, handle_y, handle_w, handle_h))
+		draw_style_box(_sb_handle, Rect2(w - 44.0 - handle_w, handle_y, handle_w, handle_h))
+
+		# Gembok kuningan mungil di tengah palang bawah
+		var cx: float = w * 0.5
+		var lock_y: float = h - bar_h * 0.5 - 5.0
+		draw_arc(Vector2(cx, lock_y + 1.0), 5.5, PI, TAU, 10, Color("E5DEC9"), 2.4, true)
+		draw_style_box(_sb_lock, Rect2(cx - 8.0, lock_y + 1.0, 16.0, 13.0))
+		draw_rect(Rect2(cx - 1.5, lock_y + 5.0, 3.0, 5.0), Color("4A3012"))
 
 const LAYER_HUD: int = 10
 const LAYER_MENU: int = 15
@@ -53,11 +174,8 @@ var stage_1: Stage1Bolts = null
 var stage_2: Stage2Patch = null
 var stage_3: Stage3Pump = null
 
-# Pooled HUD feedback (floating patience cards & floating texts)
-var _patience_cards: Array[PanelContainer] = []
-var _patience_bars: Array[ProgressBar] = []
-var _patience_fills: Array[StyleBoxFlat] = []
-var _patience_labels: Array[Label] = []
+# Pooled HUD feedback (floating automotive comedy bubbles & floating texts)
+var _patience_cards: Array[PatienceBubble] = []
 var _floating_pool: Array[Label] = []
 var _floating_cursor: int = 0
 
@@ -67,6 +185,12 @@ var menu_day_label: Label = null
 var menu_money_label: Label = null
 var menu_status_label: Label = null
 var menu_sultan_badge: Label = null
+var menu_play_btn: Button = null
+var menu_shop_btn: Button = null
+var menu_settings_btn: Button = null
+var menu_credits_btn: Button = null
+var credits_modal: Control = null
+var credits_close_btn: Button = null
 
 var recap_modal: Control = null
 var recap_title_label: Label = null
@@ -78,12 +202,21 @@ var recap_continue_btn: Button = null
 var shop_modal: Control = null
 var shop_money_label: Label = null
 var shop_tabs: TabContainer = null
+var shop_close_btn: Button = null
 var shop_next_day_btn: Button = null
+var _shop_is_post_day: bool = false
 var _upgrade_rows: Dictionary[String, Dictionary] = {}
 var _cosmetic_rows: Dictionary[String, Dictionary] = {}
+var _cosmetic_cat_buttons: Dictionary[String, Button] = {}
+var _cosmetic_cat_containers: Dictionary[String, Control] = {}
+var _cosmetic_scroll: ScrollContainer = null
+var _cosmetic_progress_label: Label = null
+var _cosmetic_progress_bar: ProgressBar = null
+var _active_cosmetic_cat: String = "tent"
 var _iap_rows: Dictionary[String, Dictionary] = {}
 
 var settings_modal: Control = null
+var _music_toggle: Button = null
 var _sfx_toggle: Button = null
 var _vib_toggle: Button = null
 var _motion_toggle: Button = null
@@ -307,6 +440,78 @@ func _make_tier_badge(top_tag: String, main_val: String, bg_col: Color, border_c
 	return {"box": box, "val_label": val}
 
 
+func _make_swatch_badge(col_a: Color, col_b: Color, tag_text: String) -> Control:
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(54, 54)
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Palette.UI_CREAM_CARD
+	sb.border_color = Palette.UI_WALNUT_BORDER
+	sb.set_border_width_all(1)
+	sb.border_width_bottom = 3
+	sb.set_corner_radius_all(13)
+	sb.set_content_margin_all(4)
+	frame.add_theme_stylebox_override("panel", sb)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	frame.add_child(vb)
+
+	var swatch_hb := HBoxContainer.new()
+	swatch_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	swatch_hb.add_theme_constant_override("separation", 2)
+	vb.add_child(swatch_hb)
+
+	for sw_col: Color in [col_a, col_b]:
+		var sw := Panel.new()
+		sw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sw.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var sw_sb := StyleBoxFlat.new()
+		sw_sb.bg_color = sw_col
+		sw_sb.border_color = sw_col.darkened(0.22)
+		sw_sb.set_border_width_all(1)
+		sw_sb.set_corner_radius_all(5)
+		sw.add_theme_stylebox_override("panel", sw_sb)
+		swatch_hb.add_child(sw)
+
+	var cap := Label.new()
+	cap.text = tag_text
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(cap, 8, Palette.UI_MUTED_INK, "display")
+	vb.add_child(cap)
+	return frame
+
+
+func _on_cosmetic_category_selected(cat: String) -> void:
+	if AudioManager != null:
+		AudioManager.play_sfx("ui_click")
+	_active_cosmetic_cat = cat
+	_update_cosmetic_category_tabs()
+	if _cosmetic_scroll != null:
+		_cosmetic_scroll.scroll_vertical = 0
+
+
+func _update_cosmetic_category_tabs() -> void:
+	for cat: String in _cosmetic_cat_containers.keys():
+		(_cosmetic_cat_containers[cat] as Control).visible = (cat == _active_cosmetic_cat)
+	for cat: String in _cosmetic_cat_buttons.keys():
+		var btn: Button = _cosmetic_cat_buttons[cat] as Button
+		var active: bool = (cat == _active_cosmetic_cat)
+		var bg_col: Color = Palette.UI_AMBER if active else Palette.UI_SAND_BTN
+		var lip_col: Color = Palette.UI_AMBER_DARK if active else Palette.UI_SAND_LIP
+		var txt_col: Color = Palette.UI_ESPRESSO if active else Palette.UI_MUTED_INK
+		btn.add_theme_color_override("font_color", txt_col)
+		btn.add_theme_color_override("font_hover_color", txt_col)
+		btn.add_theme_color_override("font_pressed_color", txt_col)
+		btn.add_theme_color_override("font_focus_color", txt_col)
+		var sb_n := _make_card_style(bg_col, lip_col, 12, 2, 4, 4, 1 if active else 0)
+		var sb_p := _make_card_style(bg_col.darkened(0.06), lip_col, 12, 2, 2, 4, 0)
+		btn.add_theme_stylebox_override("normal", sb_n)
+		btn.add_theme_stylebox_override("hover", sb_n)
+		btn.add_theme_stylebox_override("focus", sb_n)
+		btn.add_theme_stylebox_override("pressed", sb_p)
+
+
 func _make_divider() -> ColorRect:
 	var div := ColorRect.new()
 	div.color = Color("E2D2BA")
@@ -323,7 +528,7 @@ func _build_hud() -> void:
 	hud_root.visible = false
 	hud_layer.add_child(hud_root)
 
-	# Pooled 3D-projected patience cards (bersih, minimalis, cozy)
+	# Pooled 3D-projected automotive comedy patience bubbles
 	var bar_holder := Control.new()
 	bar_holder.name = "PatienceBarHolder"
 	bar_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -331,49 +536,11 @@ func _build_hud() -> void:
 	hud_root.add_child(bar_holder)
 
 	for i: int in 3:
-		var p_card := PanelContainer.new()
+		var p_card := PatienceBubble.new()
 		p_card.name = "PatienceCard_%d" % i
-		p_card.custom_minimum_size = Vector2(114.0, 36.0)
-		p_card.size = Vector2(114.0, 36.0)
-		p_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p_card.visible = false
-		var card_sb := _make_card_style(Color(0.98, 0.96, 0.91, 0.95), Palette.UI_WALNUT_BORDER, 10, 1, 3, 4, 3)
-		p_card.add_theme_stylebox_override("panel", card_sb)
 		bar_holder.add_child(p_card)
 		_patience_cards.append(p_card)
-
-		var card_vb := VBoxContainer.new()
-		card_vb.add_theme_constant_override("separation", 2)
-		card_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		p_card.add_child(card_vb)
-
-		var tag_lbl := Label.new()
-		tag_lbl.name = "PatienceTag_%d" % i
-		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_style_label(tag_lbl, 11, Palette.UI_ESPRESSO, "bold")
-		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card_vb.add_child(tag_lbl)
-		_patience_labels.append(tag_lbl)
-
-		var pb := ProgressBar.new()
-		pb.name = "PatienceBar_%d" % i
-		pb.min_value = 0.0
-		pb.max_value = 1.0
-		pb.value = 1.0
-		pb.show_percentage = false
-		pb.custom_minimum_size = Vector2(100.0, 7.0)
-		pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var bg_sb := StyleBoxFlat.new()
-		bg_sb.bg_color = Color("DECBB2")
-		bg_sb.set_corner_radius_all(4)
-		var fill_sb := StyleBoxFlat.new()
-		fill_sb.bg_color = Palette.UI_EMERALD
-		fill_sb.set_corner_radius_all(4)
-		pb.add_theme_stylebox_override("background", bg_sb)
-		pb.add_theme_stylebox_override("fill", fill_sb)
-		card_vb.add_child(pb)
-		_patience_bars.append(pb)
-		_patience_fills.append(fill_sb)
 
 	# Pooled floating text labels
 	for f_i: int in 10:
@@ -399,175 +566,197 @@ func _build_hud() -> void:
 	top_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	safe_margin_top.add_child(top_vbox)
 
-	var top_bar_panel := PanelContainer.new()
-	top_bar_panel.add_theme_stylebox_override("panel", _make_card_style(Palette.UI_CREAM_CARD, Palette.UI_WALNUT_BORDER, 18, 2, 4, 6, 5))
-	top_vbox.add_child(top_bar_panel)
+	# Baris HUD atas minimalis: murni teks bersih tanpa border/kotak, hanya tombol Pause yang berbentuk tombol
+	var top_row := Control.new()
+	top_row.name = "TopHudRow"
+	top_row.custom_minimum_size = Vector2(0, 56)
+	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_vbox.add_child(top_row)
 
-	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 6)
-	top_bar_panel.add_child(top_row)
-
-	# Pill 1: Reputasi (Kiri)
-	var rep_pill := PanelContainer.new()
-	rep_pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rep_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_CREAM_INSET, 12, 4))
-	top_row.add_child(rep_pill)
-
+	# Kolom 1: Reputasi (Kiri — diperbesar agar nyawa hati langsung terbaca jelas)
 	var rep_vb := VBoxContainer.new()
-	rep_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	rep_vb.add_theme_constant_override("separation", -1)
-	rep_pill.add_child(rep_vb)
+	rep_vb.anchor_left = 0.0
+	rep_vb.anchor_right = 0.0
+	rep_vb.anchor_top = 0.0
+	rep_vb.anchor_bottom = 1.0
+	rep_vb.offset_left = 2.0
+	rep_vb.offset_top = 1.0
+	rep_vb.offset_right = 190.0
+	rep_vb.offset_bottom = 0.0
+	rep_vb.alignment = BoxContainer.ALIGNMENT_BEGIN
+	rep_vb.add_theme_constant_override("separation", -5)
+	rep_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(rep_vb)
 
 	var rep_cap := Label.new()
 	rep_cap.text = "Reputasi"
-	rep_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(rep_cap, 10, Palette.UI_MUTED_INK, "medium")
+	rep_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(rep_cap, 13, Palette.UI_ESPRESSO, "bold")
+	rep_cap.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	rep_cap.add_theme_constant_override("outline_size", 4)
 	rep_vb.add_child(rep_cap)
 
 	stars_label = Label.new()
 	stars_label.name = "StarsLabel"
 	stars_label.text = "♥ ♥ ♥"
-	stars_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(stars_label, 18, Palette.UI_CORAL, "display")
+	stars_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(stars_label, 32, Palette.UI_CORAL, "display")
+	stars_label.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	stars_label.add_theme_constant_override("outline_size", 5)
 	rep_vb.add_child(stars_label)
 
-	# Pill 2: Hari & Timer Shift (Tengah)
-	var time_pill := PanelContainer.new()
-	time_pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	time_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_HONEY_TINT, 12, 4, Color("DFC18B")))
-	top_row.add_child(time_pill)
-
+	# Kolom 2: Hari & Timer Shift (Tepat di Tengah Layar)
 	var time_vb := VBoxContainer.new()
-	time_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	time_vb.anchor_left = 0.5
+	time_vb.anchor_right = 0.5
+	time_vb.anchor_top = 0.0
+	time_vb.anchor_bottom = 1.0
+	time_vb.offset_left = -70.0
+	time_vb.offset_top = 3.0
+	time_vb.offset_right = 70.0
+	time_vb.offset_bottom = 0.0
+	time_vb.alignment = BoxContainer.ALIGNMENT_BEGIN
 	time_vb.add_theme_constant_override("separation", -2)
-	time_pill.add_child(time_vb)
+	time_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(time_vb)
 
 	day_hud_label = Label.new()
 	day_hud_label.text = "Hari 1"
 	day_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(day_hud_label, 10, Palette.UI_MUTED_INK, "bold")
+	_style_label(day_hud_label, 11, Palette.UI_ESPRESSO, "bold")
+	day_hud_label.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	day_hud_label.add_theme_constant_override("outline_size", 4)
 	time_vb.add_child(day_hud_label)
 
 	timer_label = Label.new()
 	timer_label.name = "ShiftTimerLabel"
 	timer_label.text = "01:00"
 	timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(timer_label, 20, Palette.UI_ESPRESSO, "display")
+	_style_label(timer_label, 22, Palette.UI_ESPRESSO, "display")
+	timer_label.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	timer_label.add_theme_constant_override("outline_size", 5)
 	time_vb.add_child(timer_label)
 
-	# Pill 3: Kas Bengkel (Kanan)
-	var cash_pill := PanelContainer.new()
-	cash_pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cash_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_SAGE_TINT, 12, 4, Color("BFD6C5")))
-	top_row.add_child(cash_pill)
+	# Tombol Pause (Kanan Atas)
+	var right_hb := HBoxContainer.new()
+	right_hb.anchor_left = 1.0
+	right_hb.anchor_right = 1.0
+	right_hb.anchor_top = 0.0
+	right_hb.anchor_bottom = 1.0
+	right_hb.offset_left = -56.0
+	right_hb.offset_top = 0.0
+	right_hb.offset_right = 0.0
+	right_hb.offset_bottom = 0.0
+	right_hb.alignment = BoxContainer.ALIGNMENT_END
+	right_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(right_hb)
+
+	pause_btn = _make_button("II", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(48, 48), 17)
+	pause_btn.name = "PauseButton"
+	pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pause_btn.pressed.connect(func() -> void:
+		if AudioManager != null: AudioManager.play_sfx("ui_click")
+		pause_requested.emit()
+	)
+	right_hb.add_child(pause_btn)
+
+	# Baris sub-HUD: Kas Bengkel di kiri (tepat di bawah Reputasi) & Tombol Boost Turbo di kanan
+	var sub_row := HBoxContainer.new()
+	sub_row.name = "SubHudRow"
+	sub_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sub_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_vbox.add_child(sub_row)
+
+	var cash_wrap := MarginContainer.new()
+	cash_wrap.add_theme_constant_override("margin_left", 2)
+	cash_wrap.add_theme_constant_override("margin_top", 2)
+	cash_wrap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	cash_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub_row.add_child(cash_wrap)
 
 	var cash_vb := VBoxContainer.new()
-	cash_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	cash_vb.add_theme_constant_override("separation", -1)
-	cash_pill.add_child(cash_vb)
+	cash_vb.alignment = BoxContainer.ALIGNMENT_BEGIN
+	cash_vb.add_theme_constant_override("separation", -2)
+	cash_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cash_wrap.add_child(cash_vb)
 
 	var cash_cap := Label.new()
 	cash_cap.text = "Kas Bengkel"
-	cash_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(cash_cap, 10, Palette.UI_MUTED_INK, "medium")
+	cash_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(cash_cap, 12, Palette.UI_ESPRESSO, "bold")
+	cash_cap.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	cash_cap.add_theme_constant_override("outline_size", 4)
 	cash_vb.add_child(cash_cap)
 
 	money_label = Label.new()
 	money_label.name = "MoneyLabel"
 	money_label.text = "Rp 0"
-	money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(money_label, 16, Palette.UI_EMERALD_DARK, "display")
+	money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(money_label, 20, Palette.UI_EMERALD_DARK, "display")
+	money_label.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	money_label.add_theme_constant_override("outline_size", 5)
 	cash_vb.add_child(money_label)
 
-	pause_btn = _make_button("II", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(50, 50), 17)
-	pause_btn.name = "PauseButton"
-	pause_btn.pressed.connect(func() -> void:
-		if AudioManager != null: AudioManager.play_sfx("ui_click")
-		pause_requested.emit()
-	)
-	top_row.add_child(pause_btn)
-
-	# Baris sub-HUD kanan: Tombol Boost Turbo
-	var sub_row := HBoxContainer.new()
-	sub_row.alignment = BoxContainer.ALIGNMENT_END
-	sub_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_vbox.add_child(sub_row)
+	var sub_spacer := Control.new()
+	sub_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sub_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub_row.add_child(sub_spacer)
 
 	turbo_btn = _make_button("Turbo 2x (Iklan)", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(162, 48), 14)
 	turbo_btn.name = "TurboButton"
+	turbo_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	turbo_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		turbo_requested.emit()
 	)
 	sub_row.add_child(turbo_btn)
 
-	# Area bawah ~47% layar: Indikator 3 Pill Tahap + Panel Mini-Game
-	var bottom_dock := VBoxContainer.new()
+	# Area bawah penuh setengah layar (~48.5% layar): Langsung Meja Kerja 3D Close-Up tanpa tab 1-2-3 & tanpa teks tutor!
+	var bottom_dock := PanelContainer.new()
 	bottom_dock.name = "BottomThumbDock"
 	bottom_dock.anchor_left = 0.0
-	bottom_dock.anchor_top = 0.53
+	bottom_dock.anchor_top = 0.515
 	bottom_dock.anchor_right = 1.0
 	bottom_dock.anchor_bottom = 1.0
-	bottom_dock.offset_left = 12.0
-	bottom_dock.offset_right = -12.0
+	bottom_dock.offset_left = 0.0
+	bottom_dock.offset_right = 0.0
 	bottom_dock.offset_top = 0.0
-	bottom_dock.offset_bottom = -10.0
-	bottom_dock.add_theme_constant_override("separation", 6)
+	bottom_dock.offset_bottom = 0.0
+	var dock_sb := StyleBoxFlat.new()
+	dock_sb.bg_color = Color("D7C2A4")
+	dock_sb.border_color = Palette.UI_WALNUT_BORDER
+	dock_sb.border_width_top = 4
+	dock_sb.border_width_left = 0
+	dock_sb.border_width_right = 0
+	dock_sb.border_width_bottom = 0
+	dock_sb.set_content_margin_all(0)
+	dock_sb.content_margin_top = 4
+	bottom_dock.add_theme_stylebox_override("panel", dock_sb)
 	hud_root.add_child(bottom_dock)
-
-	_style_stage_active = _make_card_style(Palette.UI_AMBER, Palette.UI_AMBER_DARK, 12, 2, 4, 4, 2)
-	_style_stage_done = _make_card_style(Palette.UI_EMERALD, Palette.UI_EMERALD_DARK, 12, 2, 4, 4, 1)
-	_style_stage_idle = _make_inset_style(Palette.UI_CREAM_INSET, 12, 4)
-
-	var stage_hbox := HBoxContainer.new()
-	stage_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	stage_hbox.add_theme_constant_override("separation", 6)
-	bottom_dock.add_child(stage_hbox)
-
-	for s_name: String in ["1. Baut", "2. Tambal", "3. Pompa"]:
-		var sp := PanelContainer.new()
-		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sp.custom_minimum_size = Vector2(0, 38)
-		sp.add_theme_stylebox_override("panel", _style_stage_idle)
-		stage_hbox.add_child(sp)
-		stage_indicator_panels.append(sp)
-
-		var sl := Label.new()
-		sl.text = s_name
-		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		sl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_style_label(sl, 14, Palette.UI_MUTED_INK, "bold")
-		sp.add_child(sl)
-		stage_indicator_labels.append(sl)
-
-	stage_panel = PanelContainer.new()
-	stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage_panel.add_theme_stylebox_override("panel", _make_card_style(Palette.UI_CREAM_CARD, Palette.UI_WALNUT_BORDER, 22, 2, 6, 12, 7))
-	bottom_dock.add_child(stage_panel)
+	stage_panel = bottom_dock
 
 	var stage_stack := Control.new()
 	stage_stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage_panel.add_child(stage_stack)
 
 	stage_idle_label = Label.new()
-	stage_idle_label.text = "Menunggu pelanggan masuk ke Slot 1..."
-	stage_idle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stage_idle_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_style_label(stage_idle_label, 17, Palette.UI_MUTED_INK, "medium")
-	stage_idle_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage_idle_label.text = ""
+	stage_idle_label.visible = false
 	stage_stack.add_child(stage_idle_label)
 
-	# SubViewport tunggal Meja Kerja 3D Close-Up (msaa_3d = MSAA_DISABLED sesuai Android Guide §A.1.2)
+	# SubViewport tunggal Meja Kerja 3D Close-Up penuh setengah layar (msaa_3d = MSAA_DISABLED sesuai Android Guide §A.1.2)
 	workbench_frame = PanelContainer.new()
 	workbench_frame.name = "Workbench3DFrame"
 	workbench_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	workbench_frame.offset_left = 4.0
-	workbench_frame.offset_right = -4.0
-	workbench_frame.offset_top = 30.0
-	workbench_frame.offset_bottom = -28.0
+	workbench_frame.offset_left = 0.0
+	workbench_frame.offset_right = 0.0
+	workbench_frame.offset_top = 0.0
+	workbench_frame.offset_bottom = 0.0
 	workbench_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	workbench_frame.visible = false
-	workbench_frame.add_theme_stylebox_override("panel", _make_inset_style(Color("EFE2CC"), 14, 2, Palette.UI_WALNUT_BORDER))
+	workbench_frame.visible = true
+	var wb_sb := StyleBoxEmpty.new()
+	workbench_frame.add_theme_stylebox_override("panel", wb_sb)
 	stage_stack.add_child(workbench_frame)
 
 	var sv_container := SubViewportContainer.new()
@@ -580,7 +769,7 @@ func _build_hud() -> void:
 
 	var sv := SubViewport.new()
 	sv.name = "WorkbenchSubViewport"
-	sv.size = Vector2i(480, 240)
+	sv.size = Vector2i(540, 466)
 	sv.msaa_3d = Viewport.MSAA_DISABLED
 	sv.own_world_3d = true
 	sv.handle_input_locally = false
@@ -607,6 +796,7 @@ func _build_hud() -> void:
 	stage_3 = Stage3Pump.new()
 	stage_3.name = "Stage3Pump"
 	stage_3.workbench_3d = workbench_3d
+	stage_3.workbench_rect_control = workbench_frame
 	stage_3.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage_stack.add_child(stage_3)
 
@@ -619,130 +809,218 @@ func _build_menus() -> void:
 	main_menu_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu_layer.add_child(main_menu_panel)
 
-	# 1. Kapsul Judul Atas yang Ringkas, Cozy, dan Estetik (tidak menutupi diorama 3D)
-	var title_banner := PanelContainer.new()
-	title_banner.anchor_left = 0.09
-	title_banner.anchor_top = 0.014
-	title_banner.anchor_right = 0.91
-	title_banner.anchor_bottom = 0.114
-	title_banner.add_theme_stylebox_override("panel", _make_card_style(Palette.UI_CREAM_CARD, Palette.UI_WALNUT_BORDER, 22, 2, 5, 8, 6))
-	main_menu_panel.add_child(title_banner)
+	# Area atas Main Menu dibiarkan terbuka tanpa banner judul agar pemandangan sungai & bengkel terlihat penuh.
+	# Panel Menu Bawah bergaya Rolling Door Besi Bengkel + 4 Menu Teks Vertikal Anti Salah Tap
+	var door_frame := Control.new()
+	door_frame.name = "RollingDoorMenuCard"
+	door_frame.anchor_left = 0.055
+	door_frame.anchor_top = 0.582
+	door_frame.anchor_right = 0.945
+	door_frame.anchor_bottom = 0.976
+	main_menu_panel.add_child(door_frame)
 
-	var t_vbox := VBoxContainer.new()
-	t_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	t_vbox.add_theme_constant_override("separation", 3)
-	title_banner.add_child(t_vbox)
+	var door_bg := RollingDoorBackdrop.new()
+	door_bg.name = "RollingDoorBackdrop"
+	door_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	door_frame.add_child(door_bg)
 
-	var game_title := Label.new()
-	game_title.text = "Tukang Tambal Ban"
-	game_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(game_title, 24, Palette.UI_ESPRESSO, "display")
-	t_vbox.add_child(game_title)
-
-	var sub_pill := PanelContainer.new()
-	sub_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	sub_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_CORAL, 8, 3, Palette.UI_CORAL_DARK))
-	t_vbox.add_child(sub_pill)
-
-	var sub_title := Label.new()
-	sub_title.text = "   BENGKEL KILAT PINGGIR JALAN   "
-	sub_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(sub_title, 11, Palette.FLOUR_WHITE, "display")
-	sub_pill.add_child(sub_title)
-
-	# 2. Kartu Menu Bawah yang Bersih & Hangat (tanpa kotak bertumpuk berlebihan)
-	var card := PanelContainer.new()
-	card.anchor_left = 0.055
-	card.anchor_top = 0.672
-	card.anchor_right = 0.945
-	card.anchor_bottom = 0.958
-	card.add_theme_stylebox_override("panel", _make_card_style(Palette.UI_CREAM_CARD, Palette.UI_WALNUT_BORDER, 24, 2, 6, 14, 8))
-	main_menu_panel.add_child(card)
-
-	var m_vbox := VBoxContainer.new()
-	m_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	m_vbox.add_theme_constant_override("separation", 9)
-	card.add_child(m_vbox)
-
-	# Satu panel ringkasan status hangat (Hari, Kas, dan Perlengkapan dalam satu kartu lembut)
-	var summary_inset := PanelContainer.new()
-	summary_inset.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_CREAM_INSET, 14, 10))
-	m_vbox.add_child(summary_inset)
-
-	var sum_vb := VBoxContainer.new()
-	sum_vb.add_theme_constant_override("separation", 5)
-	summary_inset.add_child(sum_vb)
+	# Baris Header di dalam Kotak Gulungan Atas Rolling Door (Hari & Kas Bengkel)
+	var hood_margin := MarginContainer.new()
+	hood_margin.anchor_left = 0.0
+	hood_margin.anchor_top = 0.0
+	hood_margin.anchor_right = 1.0
+	hood_margin.anchor_bottom = 0.0
+	hood_margin.offset_top = 4.0
+	hood_margin.offset_bottom = 44.0
+	hood_margin.add_theme_constant_override("margin_left", 22)
+	hood_margin.add_theme_constant_override("margin_right", 22)
+	hood_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	door_frame.add_child(hood_margin)
 
 	var stat_row := HBoxContainer.new()
 	stat_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	sum_vb.add_child(stat_row)
+	stat_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hood_margin.add_child(stat_row)
 
 	var day_pill := PanelContainer.new()
-	day_pill.add_theme_stylebox_override("panel", _make_inset_style(Color("5A3921"), 9, 4, Color("432916")))
+	day_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	day_pill.add_theme_stylebox_override("panel", _make_inset_style(Color("3B2616"), 8, 3, Color("291A0F")))
 	stat_row.add_child(day_pill)
 
 	menu_day_label = Label.new()
 	menu_day_label.text = "  Hari 1  "
-	_style_label(menu_day_label, 15, Color("F8C668"), "display")
+	_style_label(menu_day_label, 14, Color("F8C668"), "display")
 	day_pill.add_child(menu_day_label)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stat_row.add_child(spacer)
 
 	var money_pill := PanelContainer.new()
-	money_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_EMERALD_DARK, 9, 4, Color("2E573C")))
+	money_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	money_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_EMERALD_DARK, 8, 3, Color("274D35")))
 	stat_row.add_child(money_pill)
 
 	menu_money_label = Label.new()
 	menu_money_label.text = "  Rp 15.000  "
 	menu_money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_style_label(menu_money_label, 15, Palette.FLOUR_WHITE, "display")
+	_style_label(menu_money_label, 14, Palette.FLOUR_WHITE, "display")
 	money_pill.add_child(menu_money_label)
 
+	# Isi di atas bilah rolling door: teks status bersih + 4 item menu teks vertikal dengan jarak aman anti salah tap
+	var body_margin := MarginContainer.new()
+	body_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	body_margin.add_theme_constant_override("margin_left", 24)
+	body_margin.add_theme_constant_override("margin_right", 24)
+	body_margin.add_theme_constant_override("margin_top", 52)
+	body_margin.add_theme_constant_override("margin_bottom", 30)
+	body_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	door_frame.add_child(body_margin)
+
+	var m_vbox := VBoxContainer.new()
+	m_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	m_vbox.add_theme_constant_override("separation", 0)
+	m_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body_margin.add_child(m_vbox)
+
+	var sum_vb := VBoxContainer.new()
+	sum_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	sum_vb.add_theme_constant_override("separation", 1)
+	sum_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m_vbox.add_child(sum_vb)
+
 	menu_status_label = Label.new()
-	menu_status_label.text = "Tenda: Terpal Biru Standar  •  Hewan: Tidak Ada"
-	_style_label(menu_status_label, 12, Palette.UI_MUTED_INK, "medium")
+	menu_status_label.text = "Atap: Terpal Biru Standar  •  Koleksi: 0/30"
+	menu_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(menu_status_label, 12, Color("2F3D45"), "bold")
+	menu_status_label.add_theme_color_override("font_outline_color", Color("F8FBFC"))
+	menu_status_label.add_theme_constant_override("outline_size", 5)
 	sum_vb.add_child(menu_status_label)
 
 	menu_sultan_badge = Label.new()
 	menu_sultan_badge.text = "Paket Bengkel Sultan & Bebas Iklan Aktif"
-	_style_label(menu_sultan_badge, 12, Palette.UI_AMBER_DARK, "bold")
+	menu_sultan_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(menu_sultan_badge, 10, Palette.UI_AMBER_DARK, "bold")
+	menu_sultan_badge.add_theme_color_override("font_outline_color", Color("FFFBF5"))
+	menu_sultan_badge.add_theme_constant_override("outline_size", 3)
 	menu_sultan_badge.visible = false
 	sum_vb.add_child(menu_sultan_badge)
 
-	# Tombol Utama Mulai Shift
-	var play_btn := _make_button("Buka Bengkel  —  Mulai Shift", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 58), 18)
-	play_btn.pressed.connect(func() -> void:
+	var top_gap := Control.new()
+	top_gap.custom_minimum_size = Vector2(0, 6)
+	top_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m_vbox.add_child(top_gap)
+
+	# 4 Item Menu Teks Vertikal ala cat stensil pada rolling door (area sentuh luas + zona mati pemisah 14 px)
+	menu_play_btn = _make_rolling_text_item("Mulai", Color("D64B1F"), Palette.FLOUR_WHITE, 32, 6, 52.0)
+	menu_play_btn.name = "MenuPlayButton"
+	menu_play_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		start_shift_requested.emit()
 	)
-	m_vbox.add_child(play_btn)
+	m_vbox.add_child(menu_play_btn)
+	m_vbox.add_child(_make_rolling_menu_gap(14.0))
 
-	# Baris 2 Tombol Sekunder
-	var bottom_btn_row := HBoxContainer.new()
-	bottom_btn_row.add_theme_constant_override("separation", 8)
-	m_vbox.add_child(bottom_btn_row)
-
-	var shop_btn := _make_button("Toko & Upgrade", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(0, 50), 16)
-	shop_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	shop_btn.pressed.connect(func() -> void:
+	menu_shop_btn = _make_rolling_text_item("Toko & Upgrade", Color("1E6B42"), Palette.FLOUR_WHITE, 23, 5, 48.0)
+	menu_shop_btn.name = "MenuShopButton"
+	menu_shop_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		open_shop(false)
 	)
-	bottom_btn_row.add_child(shop_btn)
+	m_vbox.add_child(menu_shop_btn)
+	m_vbox.add_child(_make_rolling_menu_gap(14.0))
 
-	var opt_btn := _make_button("Pengaturan", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 50), 16)
-	opt_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	opt_btn.pressed.connect(func() -> void:
+	menu_settings_btn = _make_rolling_text_item("Pengaturan", Palette.UI_ESPRESSO, Palette.FLOUR_WHITE, 21, 5, 48.0)
+	menu_settings_btn.name = "MenuSettingsButton"
+	menu_settings_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		open_settings()
 	)
-	bottom_btn_row.add_child(opt_btn)
+	m_vbox.add_child(menu_settings_btn)
+	m_vbox.add_child(_make_rolling_menu_gap(14.0))
+
+	menu_credits_btn = _make_rolling_text_item("Credits", Color("4A3526"), Palette.FLOUR_WHITE, 20, 5, 46.0)
+	menu_credits_btn.name = "MenuCreditsButton"
+	menu_credits_btn.pressed.connect(func() -> void:
+		if AudioManager != null: AudioManager.play_sfx("ui_click")
+		open_credits()
+	)
+	m_vbox.add_child(menu_credits_btn)
 
 	_build_recap_modal()
 	_build_shop_modal()
 	_build_settings_modal()
+	_build_credits_modal()
+
+
+func _make_rolling_menu_gap(gap_h: float) -> Control:
+	# Zona mati non-interaktif antar baris teks agar jempol tidak pernah salah ketuk ke menu sebelah
+	var wrap := CenterContainer.new()
+	wrap.custom_minimum_size = Vector2(0.0, gap_h)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := ColorRect.new()
+	line.color = Color(0.25, 0.33, 0.38, 0.28)
+	line.custom_minimum_size = Vector2(168.0, 2.0)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(line)
+	return wrap
+
+
+func _make_rolling_text_item(
+	label_text: String,
+	text_col: Color,
+	outline_col: Color,
+	font_sz: int,
+	outline_sz: int,
+	min_h: float
+) -> Button:
+	var btn := Button.new()
+	btn.theme = Palette.ui_theme()
+	btn.text = label_text
+	btn.flat = true
+	btn.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
+	btn.custom_minimum_size = Vector2(280.0, min_h)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn.focus_mode = Control.FOCUS_ALL
+
+	btn.add_theme_font_override("font", Palette.font_display())
+	btn.add_theme_font_size_override("font_size", font_sz)
+	btn.add_theme_color_override("font_color", text_col)
+	btn.add_theme_color_override("font_hover_color", text_col.lightened(0.10))
+	btn.add_theme_color_override("font_pressed_color", text_col.darkened(0.14))
+	btn.add_theme_color_override("font_focus_color", text_col)
+	btn.add_theme_color_override("font_outline_color", outline_col)
+	btn.add_theme_constant_override("outline_size", outline_sz)
+
+	var sb_empty := StyleBoxEmpty.new()
+	var sb_hover := StyleBoxFlat.new()
+	sb_hover.bg_color = Color(1.0, 0.99, 0.95, 0.22)
+	sb_hover.set_corner_radius_all(12)
+	var sb_pressed := StyleBoxFlat.new()
+	sb_pressed.bg_color = Color(0.16, 0.22, 0.26, 0.14)
+	sb_pressed.set_corner_radius_all(12)
+
+	btn.add_theme_stylebox_override("normal", sb_empty)
+	btn.add_theme_stylebox_override("focus", sb_empty)
+	btn.add_theme_stylebox_override("hover", sb_hover)
+	btn.add_theme_stylebox_override("pressed", sb_pressed)
+
+	btn.button_down.connect(func() -> void:
+		if GameManager != null and GameManager.is_reduced_motion():
+			return
+		btn.pivot_offset = btn.size * 0.5
+		btn.scale = Vector2(0.94, 0.94)
+	)
+	btn.button_up.connect(func() -> void:
+		if GameManager != null and GameManager.is_reduced_motion():
+			btn.scale = Vector2.ONE
+			return
+		btn.pivot_offset = btn.size * 0.5
+		var tw: Tween = btn.create_tween()
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	)
+	return btn
 
 
 func _make_blocking_backdrop(parent: Node, node_name: String) -> Control:
@@ -955,49 +1233,131 @@ func _build_shop_modal() -> void:
 			"btn": buy_b,
 		}
 
-	# TAB 2: Dekorasi (Tenda & Hewan Peliharaan)
-	var cos_scroll := ScrollContainer.new()
-	cos_scroll.name = "Dekorasi"
-	cos_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	shop_tabs.add_child(cos_scroll)
-	var cos_list := VBoxContainer.new()
-	cos_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cos_list.add_theme_constant_override("separation", 8)
-	cos_scroll.add_child(cos_list)
+	# TAB 2: Dekorasi (6 Kategori Kosmetik dengan Filter Pill, Swatch Warna, & Progres Koleksi)
+	var cos_tab := VBoxContainer.new()
+	cos_tab.name = "Dekorasi"
+	cos_tab.add_theme_constant_override("separation", 8)
+	shop_tabs.add_child(cos_tab)
 
-	for cat: String in ["tent", "pet"]:
+	# Strip Progres Koleksi Kosmetik
+	var prog_card := PanelContainer.new()
+	prog_card.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_HONEY_TINT, 12, 8, Color("DFBE82")))
+	cos_tab.add_child(prog_card)
+
+	var prog_vb := VBoxContainer.new()
+	prog_vb.add_theme_constant_override("separation", 4)
+	prog_card.add_child(prog_vb)
+
+	var prog_hb := HBoxContainer.new()
+	prog_vb.add_child(prog_hb)
+
+	var prog_title := Label.new()
+	prog_title.text = "Koleksi Dekorasi Bengkel"
+	prog_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_label(prog_title, 13, Palette.UI_ESPRESSO, "display")
+	prog_hb.add_child(prog_title)
+
+	_cosmetic_progress_label = Label.new()
+	_cosmetic_progress_label.text = "6 / 30 Terbuka"
+	_style_label(_cosmetic_progress_label, 12, Palette.UI_AMBER_DARK, "display")
+	prog_hb.add_child(_cosmetic_progress_label)
+
+	_cosmetic_progress_bar = ProgressBar.new()
+	_cosmetic_progress_bar.min_value = 0.0
+	_cosmetic_progress_bar.max_value = float(GameManager.get_total_cosmetic_count())
+	_cosmetic_progress_bar.value = 6.0
+	_cosmetic_progress_bar.show_percentage = false
+	_cosmetic_progress_bar.custom_minimum_size = Vector2(0, 7)
+	var cpb_bg := StyleBoxFlat.new()
+	cpb_bg.bg_color = Color("DEC9A6")
+	cpb_bg.set_corner_radius_all(4)
+	var cpb_fg := StyleBoxFlat.new()
+	cpb_fg.bg_color = Palette.UI_EMERALD
+	cpb_fg.set_corner_radius_all(4)
+	_cosmetic_progress_bar.add_theme_stylebox_override("background", cpb_bg)
+	_cosmetic_progress_bar.add_theme_stylebox_override("fill", cpb_fg)
+	prog_vb.add_child(_cosmetic_progress_bar)
+
+	# Bar Filter 6 Kategori (Grid 3x2, seluruh tombol >= 48px tinggi agar nyaman disentuh di HP)
+	var cat_grid := GridContainer.new()
+	cat_grid.columns = 3
+	cat_grid.add_theme_constant_override("h_separation", 6)
+	cat_grid.add_theme_constant_override("v_separation", 6)
+	cos_tab.add_child(cat_grid)
+
+	for cat: String in GameManager.COSMETIC_CATEGORY_ORDER:
+		var meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
+		var cat_btn := _make_button(str(meta["short"]), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 48), 14)
+		cat_btn.name = "CosmeticCatBtn_" + cat
+		cat_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cat_btn.pressed.connect(_on_cosmetic_category_selected.bind(cat))
+		cat_grid.add_child(cat_btn)
+		_cosmetic_cat_buttons[cat] = cat_btn
+
+	_cosmetic_scroll = ScrollContainer.new()
+	_cosmetic_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_cosmetic_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cos_tab.add_child(_cosmetic_scroll)
+
+	var cos_holder := VBoxContainer.new()
+	cos_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cos_holder.add_theme_constant_override("separation", 8)
+	_cosmetic_scroll.add_child(cos_holder)
+
+	for cat: String in GameManager.COSMETIC_CATEGORY_ORDER:
+		var meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
+		var cat_box := VBoxContainer.new()
+		cat_box.name = "CosmeticCatList_" + cat
+		cat_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cat_box.add_theme_constant_override("separation", 8)
+		cat_box.visible = (cat == _active_cosmetic_cat)
+		cos_holder.add_child(cat_box)
+		_cosmetic_cat_containers[cat] = cat_box
+
 		var sec_lbl := Label.new()
-		sec_lbl.text = "Koleksi Tenda Bengkel" if cat == "tent" else "Hewan Peliharaan Bengkel"
+		sec_lbl.text = str(meta["title"])
 		_style_label(sec_lbl, 15, Palette.UI_ESPRESSO, "display")
-		cos_list.add_child(sec_lbl)
+		cat_box.add_child(sec_lbl)
 
 		var entries: Array = GameManager.COSMETICS_CONFIG[cat] as Array
-		for idx_i: int in entries.size():
-			var entry: Dictionary = entries[idx_i] as Dictionary
+		for entry_v: Variant in entries:
+			var entry: Dictionary = entry_v as Dictionary
 			var item_id: String = str(entry["id"])
 			var row_card := PanelContainer.new()
 			row_card.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_CREAM_INSET, 14, 10))
-			cos_list.add_child(row_card)
+			cat_box.add_child(row_card)
 
 			var row_hb := HBoxContainer.new()
 			row_hb.add_theme_constant_override("separation", 10)
 			row_card.add_child(row_hb)
 
-			var tag_cap: String = "TENDA" if cat == "tent" else "HEWAN"
-			var tag_bg: Color = Palette.UI_HONEY_TINT if cat == "tent" else Palette.UI_SAGE_TINT
-			var tag_bd: Color = Color("DFBE82") if cat == "tent" else Color("B6D1BE")
-			var b_dict: Dictionary = _make_tier_badge(tag_cap, "0%d" % (idx_i + 1), tag_bg, tag_bd)
-			row_hb.add_child(b_dict["box"] as Control)
+			var swatch_a := Color(str(entry.get("swatch_a", "C99A62")))
+			var swatch_b := Color(str(entry.get("swatch_b", "8C4A1E")))
+			var swatch_badge := _make_swatch_badge(swatch_a, swatch_b, str(meta["badge"]))
+			row_hb.add_child(swatch_badge)
 
 			var info_vb := VBoxContainer.new()
 			info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			info_vb.add_theme_constant_override("separation", 2)
+			info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+			info_vb.add_theme_constant_override("separation", 3)
 			row_hb.add_child(info_vb)
 
 			var name_l := Label.new()
 			name_l.text = str(entry["name"])
-			_style_label(name_l, 15, Palette.UI_ESPRESSO, "display")
+			name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_style_label(name_l, 14, Palette.UI_ESPRESSO, "display")
 			info_vb.add_child(name_l)
+
+			var bonus_tag: String = str(entry.get("bonus_tag", ""))
+			if not bonus_tag.is_empty():
+				var perk_pill := PanelContainer.new()
+				perk_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+				perk_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_SAGE_TINT, 7, 3, Color("8EB89B")))
+				info_vb.add_child(perk_pill)
+				var perk_lbl := Label.new()
+				perk_lbl.text = "  Bonus: %s  " % bonus_tag
+				_style_label(perk_lbl, 11, Palette.UI_EMERALD_DARK, "display")
+				perk_pill.add_child(perk_lbl)
 
 			var desc_l := Label.new()
 			desc_l.text = str(entry["desc"])
@@ -1005,12 +1365,14 @@ func _build_shop_modal() -> void:
 			_style_label(desc_l, 12, Palette.UI_MUTED_INK, "medium")
 			info_vb.add_child(desc_l)
 
-			var act_b := _make_button("Pasang", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(114, 48), 14)
+			var act_b := _make_button("Pasang", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(114, 48), 13)
 			act_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			act_b.pressed.connect(_on_cosmetic_pressed.bind(cat, item_id))
 			row_hb.add_child(act_b)
 
 			_cosmetic_rows[item_id] = {"cat": cat, "btn": act_b}
+
+	_update_cosmetic_category_tabs()
 
 	# TAB 3: Paket IAP (Sultan & Remove Ads)
 	var iap_scroll := ScrollContainer.new()
@@ -1062,14 +1424,18 @@ func _build_shop_modal() -> void:
 	foot_hb.add_theme_constant_override("separation", 8)
 	vb.add_child(foot_hb)
 
-	var close_b := _make_button("Kembali", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(126, 50), 15)
-	close_b.pressed.connect(close_top_modal)
-	foot_hb.add_child(close_b)
+	shop_close_btn = _make_button("Kembali", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(126, 50), 15)
+	shop_close_btn.pressed.connect(func() -> void:
+		if AudioManager != null: AudioManager.play_sfx("ui_click")
+		close_top_modal()
+	)
+	foot_hb.add_child(shop_close_btn)
 
 	shop_next_day_btn = _make_button("Mulai Hari Berikutnya", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 50), 16)
 	shop_next_day_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shop_next_day_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
+		_shop_is_post_day = false
 		close_all_modals()
 		next_day_requested.emit()
 	)
@@ -1141,14 +1507,14 @@ func _build_settings_modal() -> void:
 	settings_modal = _make_blocking_backdrop(modal_layer, "SettingsModal")
 	var panel := PanelContainer.new()
 	panel.anchor_left = 0.065
-	panel.anchor_top = 0.21
+	panel.anchor_top = 0.165
 	panel.anchor_right = 0.935
-	panel.anchor_bottom = 0.79
+	panel.anchor_bottom = 0.835
 	panel.add_theme_stylebox_override("panel", _make_card_style(Palette.UI_CREAM_CARD, Palette.UI_WALNUT_BORDER, 24, 2, 6, 16, 10))
 	settings_modal.add_child(panel)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 8)
 	panel.add_child(vb)
 
 	var t_lbl := Label.new()
@@ -1159,6 +1525,7 @@ func _build_settings_modal() -> void:
 
 	vb.add_child(_make_divider())
 
+	_music_toggle = _make_setting_toggle_row(vb, "Musik Latar (BGM)", "Musik bengkel yang ngebeat", "music_enabled")
 	_sfx_toggle = _make_setting_toggle_row(vb, "Efek Suara (SFX)", "Suara alat bengkel & antarmuka", "sfx_enabled")
 	_vib_toggle = _make_setting_toggle_row(vb, "Getaran Haptic", "Umpan balik getar saat menambal", "vibration_enabled")
 	_motion_toggle = _make_setting_toggle_row(vb, "Kurangi Efek Gerak", "Nonaktifkan guncangan kamera", "reduced_motion")
@@ -1414,6 +1781,74 @@ func _build_modals() -> void:
 	c_hb.add_child(c_yes)
 
 
+func _build_credits_modal() -> void:
+	credits_modal = _make_blocking_backdrop(modal_layer, "CreditsModal")
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.08
+	panel.anchor_top = 0.26
+	panel.anchor_right = 0.92
+	panel.anchor_bottom = 0.74
+	panel.add_theme_stylebox_override("panel", _make_card_style(Palette.UI_CREAM_CARD, Palette.UI_WALNUT_BORDER, 24, 2, 6, 16, 10))
+	credits_modal.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+
+	var title := Label.new()
+	title.text = "Credits"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(title, 24, Palette.UI_ESPRESSO, "display")
+	vb.add_child(title)
+
+	var sub := Label.new()
+	sub.text = "Tukang Tambal Ban Kilat"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(sub, 14, Palette.UI_CORAL, "bold")
+	vb.add_child(sub)
+
+	vb.add_child(_make_divider())
+
+	var info_entries: Array[Array] = [
+		["Konsep & Permainan", "Simulasi Bengkel Tambal Ban Pinggir Jalan Indonesia"],
+		["Engine", "Godot Engine 4.7"],
+		["Tipografi (Gratis Komersial)", "Chewy (Apache 2.0) & Balsamiq Sans (SIL OFL 1.1)"],
+		["Visual 3D & Audio", "Diorama 3D Prosedural & Musik Bengkel 128 BPM"],
+	]
+	for entry: Array in info_entries:
+		var box := PanelContainer.new()
+		box.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_CREAM_INSET, 12, 8))
+		vb.add_child(box)
+
+		var evb := VBoxContainer.new()
+		evb.add_theme_constant_override("separation", 2)
+		box.add_child(evb)
+
+		var k_lbl := Label.new()
+		k_lbl.text = str(entry[0])
+		k_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_style_label(k_lbl, 11, Palette.UI_MUTED_INK, "bold")
+		evb.add_child(k_lbl)
+
+		var v_lbl := Label.new()
+		v_lbl.text = str(entry[1])
+		v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_style_label(v_lbl, 13, Palette.UI_ESPRESSO, "medium")
+		evb.add_child(v_lbl)
+
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(sp)
+
+	credits_close_btn = _make_button("Tutup", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 48), 16)
+	credits_close_btn.pressed.connect(func() -> void:
+		if AudioManager != null: AudioManager.play_sfx("ui_click")
+		close_top_modal()
+	)
+	vb.add_child(credits_close_btn)
+
+
 func _build_system_overlays() -> void:
 	loading_overlay = Control.new()
 	loading_overlay.name = "LoadingCurtain"
@@ -1525,6 +1960,8 @@ func _connect_signals() -> void:
 		AdsManager.ad_simulation_started.connect(func(_k: String, label: String) -> void:
 			ad_overlay_label.text = label
 			ad_overlay.visible = true
+			if AudioManager != null:
+				AudioManager.set_music_mode("ad")
 		)
 		AdsManager.ad_simulation_finished.connect(func() -> void:
 			ad_overlay.visible = false
@@ -1546,18 +1983,11 @@ func _refresh_menu_status() -> void:
 	if GameManager == null or menu_status_label == null:
 		return
 	var tent_id: String = GameManager.get_equipped_cosmetic("tent")
-	var pet_id: String = GameManager.get_equipped_cosmetic("pet")
-	var tent_name: String = "Terpal Biru"
-	for entry: Dictionary in (GameManager.COSMETICS_CONFIG["tent"] as Array):
-		if str(entry["id"]) == tent_id:
-			tent_name = str(entry["name"])
-			break
-	var pet_name: String = "Tidak Ada"
-	for entry: Dictionary in (GameManager.COSMETICS_CONFIG["pet"] as Array):
-		if str(entry["id"]) == pet_id:
-			pet_name = str(entry["name"])
-			break
-	menu_status_label.text = "Tenda: %s   •   Hewan: %s" % [tent_name, pet_name]
+	var tent_entry: Dictionary = GameManager.get_cosmetic_entry("tent", tent_id)
+	var tent_name: String = str(tent_entry.get("name", "Terpal Biru"))
+	var owned_cnt: int = GameManager.get_unlocked_cosmetic_count()
+	var total_cnt: int = GameManager.get_total_cosmetic_count()
+	menu_status_label.text = "Atap: %s  •  Koleksi: %d/%d" % [tent_name, owned_cnt, total_cnt]
 	menu_sultan_badge.visible = GameManager.is_ads_removed()
 
 
@@ -1571,16 +2001,16 @@ func _apply_safe_area_if_changed() -> void:
 	_last_safe_rect = safe
 	_last_win_size = win
 
-	var m_top: int = 8
-	var m_left: int = 12
-	var m_right: int = 12
+	var m_top: int = 10
+	var m_left: int = 14
+	var m_right: int = 14
 	if win.x > 0 and win.y > 0 and safe.size.x > 0 and safe.size.y > 0:
 		var vp_rect: Vector2 = get_viewport().get_visible_rect().size
 		var scale_x: float = vp_rect.x / float(win.x)
 		var scale_y: float = vp_rect.y / float(win.y)
-		m_left = maxi(12, int(round(float(safe.position.x) * scale_x)) + 8)
-		m_top = maxi(8, int(round(float(safe.position.y) * scale_y)) + 8)
-		m_right = maxi(12, int(round(float(win.x - safe.end.x) * scale_x)) + 8)
+		m_left = maxi(14, int(round(float(safe.position.x) * scale_x)) + 8)
+		m_top = maxi(10, int(round(float(safe.position.y) * scale_y)) + 8)
+		m_right = maxi(14, int(round(float(win.x - safe.end.x) * scale_x)) + 8)
 
 	safe_margin_top.add_theme_constant_override("margin_left", m_left)
 	safe_margin_top.add_theme_constant_override("margin_top", m_top)
@@ -1593,22 +2023,35 @@ func show_loading_curtain(show: bool) -> void:
 	loading_overlay.visible = show
 
 
+func hide_all_patience_bars() -> void:
+	for card: PatienceBubble in _patience_cards:
+		if card != null:
+			card.visible = false
+
+
 func show_main_menu() -> void:
+	_shop_is_post_day = false
 	close_all_modals()
 	hud_root.visible = false
 	main_menu_panel.visible = true
-	for i: int in 3:
-		_patience_cards[i].visible = false
+	hide_all_patience_bars()
 	if GameManager != null:
 		menu_day_label.text = "  Hari %d  " % GameManager.get_current_day()
 		menu_money_label.text = "  " + GameManager.format_rp(GameManager.get_money()) + "  "
 		_refresh_menu_status()
+	if menu_play_btn != null and menu_play_btn.is_inside_tree():
+		menu_play_btn.grab_focus()
 
 
 func show_gameplay_hud() -> void:
+	_shop_is_post_day = false
 	close_all_modals()
 	main_menu_panel.visible = false
 	hud_root.visible = true
+	_last_timer_sec = -1
+	_last_turbo_cd = -1
+	_last_stage_idx = -1
+	hide_all_patience_bars()
 	set_active_stage(0)
 
 
@@ -1618,14 +2061,26 @@ func show_fatal_error(reason: String) -> void:
 
 
 func open_shop(is_post_day: bool) -> void:
+	_shop_is_post_day = is_post_day
 	_refresh_shop_ui()
+	if shop_close_btn != null:
+		shop_close_btn.text = "Menu Utama" if is_post_day else "Kembali"
 	shop_next_day_btn.visible = is_post_day
+	if is_post_day and GameManager != null:
+		shop_next_day_btn.text = "Mulai Hari %d" % GameManager.get_current_day()
 	_push_modal("shop", shop_modal)
+	shop_visibility_changed.emit(true)
 
 
 func open_settings() -> void:
 	_refresh_settings_ui()
 	_push_modal("settings", settings_modal)
+
+
+func open_credits() -> void:
+	_push_modal("credits", credits_modal)
+	if credits_close_btn != null and credits_close_btn.is_inside_tree():
+		credits_close_btn.grab_focus()
 
 
 func open_pause() -> void:
@@ -1646,6 +2101,7 @@ func open_daily_recap(day_num: int, earned: int, served: int, is_bankrupt: bool)
 	recap_earned_label.text = GameManager.format_rp(earned)
 	recap_double_btn.disabled = (earned <= 0)
 	recap_double_btn.visible = true
+	recap_continue_btn.disabled = false
 	_push_modal("recap", recap_modal)
 
 
@@ -1670,15 +2126,27 @@ func close_top_modal() -> bool:
 		revive_declined.emit()
 	elif top_id == "overtime":
 		overtime_declined.emit()
+	elif top_id == "shop":
+		shop_visibility_changed.emit(false)
+		if _shop_is_post_day:
+			_shop_is_post_day = false
+			return_to_menu_requested.emit()
+	if _modal_stack.is_empty() and main_menu_panel != null and main_menu_panel.visible and menu_play_btn != null and menu_play_btn.is_inside_tree():
+		menu_play_btn.grab_focus()
 	return true
 
 
 func close_all_modals() -> void:
+	var closed_shop: bool = false
 	while not _modal_stack.is_empty():
 		var top_id: String = _modal_stack.pop_back()
+		if top_id == "shop":
+			closed_shop = true
 		var ctrl: Control = _modal_by_id(top_id)
 		if ctrl != null:
 			ctrl.visible = false
+	if closed_shop:
+		shop_visibility_changed.emit(false)
 
 
 func has_open_modal() -> bool:
@@ -1701,7 +2169,10 @@ func handle_back_request() -> void:
 		close_top_modal()
 		return
 	if hud_root.visible:
-		pause_requested.emit()
+		if GameManager != null and not GameManager.is_shift_active:
+			return_to_menu_requested.emit()
+		else:
+			pause_requested.emit()
 		return
 	if OS.has_feature("web"):
 		open_settings()
@@ -1730,6 +2201,7 @@ func _modal_by_id(id: String) -> Control:
 	match id:
 		"shop": return shop_modal
 		"settings": return settings_modal
+		"credits": return credits_modal
 		"pause": return pause_modal
 		"revive": return revive_modal
 		"overtime": return overtime_modal
@@ -1777,16 +2249,9 @@ func update_turbo_button(cooldown_left: float, is_busy: bool) -> void:
 
 func set_active_stage(stage_idx: int) -> void:
 	_last_stage_idx = stage_idx
-	stage_idle_label.visible = (stage_idx == 0)
 	if workbench_frame != null and workbench_3d != null:
-		workbench_frame.visible = (stage_idx >= 1 and stage_idx <= 3)
+		workbench_frame.visible = true
 		workbench_3d.set_active_stage_3d(stage_idx)
-		if stage_idx == 1:
-			workbench_frame.offset_top = 30.0
-			workbench_frame.offset_bottom = -28.0
-		else:
-			workbench_frame.offset_top = 46.0
-			workbench_frame.offset_bottom = -72.0
 	if stage_idx != 1:
 		stage_1.deactivate()
 	if stage_idx != 2:
@@ -1794,32 +2259,13 @@ func set_active_stage(stage_idx: int) -> void:
 	if stage_idx != 3:
 		stage_3.deactivate()
 
-	var base_names: Array[String] = ["1. Baut", "2. Tambal", "3. Pompa"]
-	for i: int in stage_indicator_labels.size():
-		var lbl: Label = stage_indicator_labels[i]
-		var pnl: PanelContainer = stage_indicator_panels[i]
-		var step_num: int = i + 1
-		if stage_idx > step_num:
-			pnl.add_theme_stylebox_override("panel", _style_stage_done)
-			lbl.text = "✓  " + base_names[i]
-			_style_label(lbl, 14, Palette.FLOUR_WHITE, "display")
-		elif stage_idx == step_num:
-			pnl.add_theme_stylebox_override("panel", _style_stage_active)
-			lbl.text = base_names[i]
-			_style_label(lbl, 14, Palette.UI_ESPRESSO, "display")
-		else:
-			pnl.add_theme_stylebox_override("panel", _style_stage_idle)
-			lbl.text = base_names[i]
-			_style_label(lbl, 14, Palette.UI_MUTED_INK, "bold")
-
 
 func update_patience_bars(vehicles: Array[Vehicle3D], camera: Camera3D, time_sec: float) -> void:
 	if not hud_root.visible or camera == null:
 		return
+	var vp_w: float = get_viewport().get_visible_rect().size.x if get_viewport() != null else 540.0
 	for i: int in 3:
-		var card: PanelContainer = _patience_cards[i]
-		var pb: ProgressBar = _patience_bars[i]
-		var tag: Label = _patience_labels[i]
+		var card: PatienceBubble = _patience_cards[i]
 		var v: Vehicle3D = vehicles[i] if i < vehicles.size() else null
 		if v == null or not v.is_active_in_queue or v.is_departing:
 			if card.visible:
@@ -1829,36 +2275,22 @@ func update_patience_bars(vehicles: Array[Vehicle3D], camera: Camera3D, time_sec
 		var screen_pos: Vector2 = camera.unproject_position(v.get_label_world_pos())
 		var qx: float = roundf(screen_pos.x * 2.0) * 0.5
 		var qy: float = roundf(screen_pos.y * 2.0) * 0.5
-		var target_pos := Vector2(qx - card.size.x * 0.5, qy - 34.0)
+		var clamped_x: float = clampf(qx - card.size.x * 0.5, 4.0, maxf(4.0, vp_w - card.size.x - 4.0))
+		var target_pos := Vector2(clamped_x, qy - 16.0)
 		if not card.visible:
 			card.visible = true
 		if not card.position.is_equal_approx(target_pos):
 			card.position = target_pos
 
 		var ratio: float = v.get_patience_ratio()
-		if absf(pb.value - ratio) > 0.002:
-			pb.value = ratio
-
-		var fill_sb: StyleBoxFlat = _patience_fills[i]
-		var target_col: Color
-		if ratio > 0.50:
-			target_col = Palette.UI_EMERALD
-		elif ratio > 0.28:
-			target_col = Palette.UI_AMBER
-		else:
-			target_col = Palette.UI_CORAL
-		if fill_sb.bg_color != target_col:
-			fill_sb.bg_color = target_col
+		var v_name: String = str(v.config.get("name", ""))
+		card.update_state(v.vehicle_id, v_name, ratio, i == 0, time_sec)
 
 		if v.vehicle_id == "V05" and ratio < 0.30:
-			var blink_alpha: float = 0.40 if int(floor(time_sec * 8.0)) % 2 == 0 else 1.0
+			var blink_alpha: float = 0.45 if int(floor(time_sec * 8.0)) % 2 == 0 else 1.0
 			card.modulate.a = blink_alpha
 		elif card.modulate.a != 1.0:
 			card.modulate.a = 1.0
-
-		var v_name: String = str(v.config.get("name", ""))
-		if tag.text != v_name:
-			tag.text = v_name
 
 
 func spawn_floating_text(text: String, world_pos: Vector3, camera: Camera3D, color: Color = Palette.UI_ESPRESSO) -> void:
@@ -1928,6 +2360,13 @@ func _refresh_shop_ui() -> void:
 			btn.text = GameManager.format_rp(cost)
 			btn.disabled = cur_money < cost
 
+	if _cosmetic_progress_label != null and _cosmetic_progress_bar != null:
+		var owned_c: int = GameManager.get_unlocked_cosmetic_count()
+		var total_c: int = GameManager.get_total_cosmetic_count()
+		_cosmetic_progress_label.text = "%d / %d Terbuka" % [owned_c, total_c]
+		_cosmetic_progress_bar.max_value = float(total_c)
+		_cosmetic_progress_bar.value = float(owned_c)
+
 	for item_id: String in _cosmetic_rows.keys():
 		var row: Dictionary = _cosmetic_rows[item_id] as Dictionary
 		var cat: String = str(row["cat"])
@@ -1937,13 +2376,16 @@ func _refresh_shop_ui() -> void:
 		if equipped:
 			btn.text = "Terpasang"
 			btn.disabled = true
+			_apply_button_palette(btn, Palette.UI_EMERALD, Palette.UI_EMERALD_DARK, Palette.FLOUR_WHITE)
 		elif unlocked:
 			btn.text = "Pasang"
 			btn.disabled = false
+			_apply_button_palette(btn, Palette.UI_EMERALD, Palette.UI_EMERALD_DARK, Palette.FLOUR_WHITE)
 		else:
 			var price: int = _cosmetic_price(cat, item_id)
 			btn.text = GameManager.format_rp(price)
 			btn.disabled = cur_money < price
+			_apply_button_palette(btn, Palette.UI_AMBER, Palette.UI_AMBER_DARK, Palette.UI_ESPRESSO)
 
 	for prod_id: String in _iap_rows.keys():
 		var row: Dictionary = _iap_rows[prod_id] as Dictionary
@@ -1958,6 +2400,20 @@ func _refresh_shop_ui() -> void:
 			btn.disabled = false
 
 
+func _apply_button_palette(btn: Button, bg_col: Color, lip_col: Color, txt_col: Color) -> void:
+	btn.add_theme_color_override("font_color", txt_col)
+	btn.add_theme_color_override("font_hover_color", txt_col)
+	btn.add_theme_color_override("font_pressed_color", txt_col)
+	btn.add_theme_color_override("font_focus_color", txt_col)
+	var sb_n := _make_card_style(bg_col, lip_col, 14, 2, 5, 6, 2)
+	var sb_h := _make_card_style(bg_col.lightened(0.04), lip_col, 14, 2, 5, 6, 2)
+	var sb_p := _make_card_style(bg_col.darkened(0.08), lip_col, 14, 2, 2, 6, 1)
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("focus", sb_n)
+	btn.add_theme_stylebox_override("pressed", sb_p)
+
+
 func _cosmetic_price(cat: String, item_id: String) -> int:
 	for entry: Dictionary in (GameManager.COSMETICS_CONFIG[cat] as Array):
 		if str(entry["id"]) == item_id:
@@ -1968,6 +2424,8 @@ func _cosmetic_price(cat: String, item_id: String) -> int:
 func _refresh_settings_ui() -> void:
 	if GameManager == null:
 		return
+	if _music_toggle != null:
+		_update_toggle_button_visual(_music_toggle, GameManager.is_music_enabled())
 	_update_toggle_button_visual(_sfx_toggle, GameManager.is_sfx_enabled())
 	_update_toggle_button_visual(_vib_toggle, GameManager.is_vibration_enabled())
 	_update_toggle_button_visual(_motion_toggle, GameManager.is_reduced_motion())
@@ -1999,11 +2457,16 @@ func _on_buy_iap_pressed(prod_id: String) -> void:
 
 
 func _on_recap_double_pressed() -> void:
+	if recap_double_btn.disabled or (AdsManager != null and AdsManager.is_busy()):
+		return
 	recap_double_btn.disabled = true
 	AdsManager.show_rewarded("double_salary")
 
 
 func _on_recap_continue_pressed() -> void:
+	if recap_continue_btn.disabled or (AdsManager != null and AdsManager.is_busy()):
+		return
+	recap_continue_btn.disabled = true
 	if AudioManager != null:
 		AudioManager.play_sfx("ui_click")
 	_pop_modal_entry("recap")

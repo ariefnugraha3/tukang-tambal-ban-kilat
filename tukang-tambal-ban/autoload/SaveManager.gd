@@ -7,7 +7,7 @@ extends Node
 signal save_load_failed(reason: String)
 signal save_loaded()
 
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
 const DEFAULT_SAVE_PATH: String = "user://savegame.dat"
 const ENCRYPTION_KEY: String = "TKB_K1l4t_G0d0t4_S4v3_K3y_2026!"
 
@@ -20,15 +20,54 @@ const VALID_UPGRADE_IDS: Array[String] = [
 ]
 const VALID_TENTS: Array[String] = [
 	"tent_default",
+	"tent_emerald",
 	"tent_pecel",
 	"tent_baja",
+	"tent_retro",
 	"tent_sultan",
+	"tent_balap",
+]
+const VALID_SIGNS: Array[String] = [
+	"sign_wood",
+	"sign_retro",
+	"sign_neon",
+	"sign_sultan",
+]
+const VALID_OUTFITS: Array[String] = [
+	"outfit_default",
+	"outfit_denim",
+	"outfit_ojol",
+	"outfit_racing",
+	"outfit_sultan",
 ]
 const VALID_PETS: Array[String] = [
 	"pet_none",
 	"pet_cat_oyen",
 	"pet_rooster",
+	"pet_shiba",
+	"pet_parrot",
 ]
+const VALID_DECORS: Array[String] = [
+	"decor_none",
+	"decor_pennant",
+	"decor_bensin",
+	"decor_coffee",
+	"decor_trophy",
+]
+const VALID_LAMPS: Array[String] = [
+	"lamp_default",
+	"lamp_string",
+	"lamp_lantern",
+	"lamp_spot",
+]
+const COSMETIC_DEFAULTS: Dictionary = {
+	"tent": "tent_default",
+	"sign": "sign_wood",
+	"outfit": "outfit_default",
+	"pet": "pet_none",
+	"decor": "decor_none",
+	"lamp": "lamp_default",
+}
 const VALID_QUALITY_PRESETS: Array[String] = ["auto", "low", "medium", "high"]
 
 var save_path: String = DEFAULT_SAVE_PATH
@@ -55,12 +94,24 @@ static func create_default_state() -> Dictionary:
 			"lounge_level": 1,
 			"tariff_level": 1,
 		},
-		"unlocked_cosmetics": ["tent_default", "pet_none"],
+		"unlocked_cosmetics": [
+			"tent_default",
+			"sign_wood",
+			"outfit_default",
+			"pet_none",
+			"decor_none",
+			"lamp_default",
+		],
 		"equipped_cosmetics": {
 			"tent": "tent_default",
+			"sign": "sign_wood",
+			"outfit": "outfit_default",
 			"pet": "pet_none",
+			"decor": "decor_none",
+			"lamp": "lamp_default",
 		},
 		"settings": {
+			"music_enabled": true,
 			"sfx_enabled": true,
 			"vibration_enabled": true,
 			"reduced_motion": false,
@@ -264,12 +315,27 @@ func _sanitize_and_migrate(raw: Dictionary) -> Dictionary:
 		if lvl_raw is int or lvl_raw is float:
 			out_upgrades[upg_id] = clampi(int(lvl_raw), 1, 10)
 
-	var unlocked: Array[String] = ["tent_default", "pet_none"]
+	var valid_by_cat: Dictionary = {
+		"tent": VALID_TENTS,
+		"sign": VALID_SIGNS,
+		"outfit": VALID_OUTFITS,
+		"pet": VALID_PETS,
+		"decor": VALID_DECORS,
+		"lamp": VALID_LAMPS,
+	}
+	var all_valid_cosmetics: Array[String] = []
+	var unlocked: Array[String] = []
+	for cat_key: String in COSMETIC_DEFAULTS.keys():
+		var def_id: String = str(COSMETIC_DEFAULTS[cat_key])
+		unlocked.append(def_id)
+		for vid: String in (valid_by_cat[cat_key] as Array):
+			all_valid_cosmetics.append(vid)
+
 	var raw_unlocked: Variant = raw.get("unlocked_cosmetics", [])
 	if raw_unlocked is Array:
 		for item: Variant in (raw_unlocked as Array):
 			var s_item: String = str(item)
-			if (s_item in VALID_TENTS or s_item in VALID_PETS) and not (s_item in unlocked):
+			if (s_item in all_valid_cosmetics) and not (s_item in unlocked):
 				unlocked.append(s_item)
 	if bool(out["has_sultan_pack"]) and not ("tent_sultan" in unlocked):
 		unlocked.append("tent_sultan")
@@ -279,17 +345,18 @@ func _sanitize_and_migrate(raw: Dictionary) -> Dictionary:
 	var raw_equipped: Variant = raw.get("equipped_cosmetics", {})
 	if raw_equipped is Dictionary:
 		var eq_dict: Dictionary = raw_equipped as Dictionary
-		var tent_id: String = str(eq_dict.get("tent", "tent_default"))
-		if tent_id in VALID_TENTS and tent_id in unlocked:
-			out_equipped["tent"] = tent_id
-		var pet_id: String = str(eq_dict.get("pet", "pet_none"))
-		if pet_id in VALID_PETS and pet_id in unlocked:
-			out_equipped["pet"] = pet_id
+		for cat_key: String in COSMETIC_DEFAULTS.keys():
+			var def_id: String = str(COSMETIC_DEFAULTS[cat_key])
+			var chosen_id: String = str(eq_dict.get(cat_key, def_id))
+			var valid_list: Array = valid_by_cat[cat_key] as Array
+			if chosen_id in valid_list and chosen_id in unlocked:
+				out_equipped[cat_key] = chosen_id
 
 	var out_settings: Dictionary = out["settings"] as Dictionary
 	var raw_settings: Variant = raw.get("settings", {})
 	if raw_settings is Dictionary:
 		var st_dict: Dictionary = raw_settings as Dictionary
+		out_settings["music_enabled"] = bool(st_dict.get("music_enabled", true))
 		out_settings["sfx_enabled"] = bool(st_dict.get("sfx_enabled", true))
 		out_settings["vibration_enabled"] = bool(st_dict.get("vibration_enabled", true))
 		out_settings["reduced_motion"] = bool(st_dict.get("reduced_motion", false))

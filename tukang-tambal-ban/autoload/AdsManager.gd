@@ -19,6 +19,7 @@ var _native_billing: Object = null
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_detect_native_plugins()
 
 

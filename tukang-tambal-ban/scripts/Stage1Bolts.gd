@@ -1,14 +1,14 @@
 class_name Stage1Bolts
 extends Control
 
-## Tahap 1: Simulasi Buka Baut Velg 3D & Kunci Roda Palang 3D.
-## - Terhubung langsung dengan Workbench3D untuk merender roda 3D, cakram rem 3D,
-##   drat baut baja 3D, mur segi enam 3D yang berputar lepas ke nampan logam 3D,
-##   serta Kunci Roda Palang Empat 3D yang berputar 360 derajat membuka mur.
+## Tahap 1: Simulasi Buka Baut Velg 3D & Kunci Roda Palang 3D (murni diegetik tanpa teks/tutor).
+## - Pemain langsung mengetuk mur baut 3D yang sedang dicengkeram Kunci Roda Palang 3D (berkilau emas
+##   dengan cincin target berputar) untuk memutar dan melepas mur ke nampan logam 3D.
 
 signal stage_completed()
 signal mistake_occurred(reason: String)
 signal bolt_progress_feedback(text: String, color: Color)
+signal bolt_unscrewed(bolt_idx: int, remaining_bolts: int)
 
 const MAX_BOLTS: int = 6
 const LOCK_PENALTY_SEC: float = 0.25
@@ -25,10 +25,7 @@ var _bolt_removed: Array[bool] = []
 var _bolt_angles: Array[float] = []
 var _rng := RandomNumberGenerator.new()
 
-var _title_label: Label = null
-var _double_chance_label: Label = null
 var _style_transparent: StyleBoxEmpty = null
-var _last_size: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
@@ -41,36 +38,15 @@ func _ready() -> void:
 
 
 func _build_ui_pool() -> void:
-	_title_label = Label.new()
-	_title_label.text = "Lepas Baut Velg (0 / 4)"
-	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.add_theme_font_override("font", Palette.font_display())
-	_title_label.add_theme_font_size_override("font_size", 18)
-	_title_label.add_theme_color_override("font_color", Palette.UI_ESPRESSO)
-	_title_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_title_label.offset_top = 2.0
-	_title_label.offset_bottom = 28.0
-	add_child(_title_label)
-
-	_double_chance_label = Label.new()
-	_double_chance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_double_chance_label.add_theme_font_override("font", Palette.font_medium())
-	_double_chance_label.add_theme_font_size_override("font_size", 13)
-	_double_chance_label.add_theme_color_override("font_color", Palette.UI_MUTED_INK)
-	_double_chance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_double_chance_label.offset_top = -26.0
-	_double_chance_label.offset_bottom = -4.0
-	add_child(_double_chance_label)
-
 	_bolt_removed.resize(MAX_BOLTS)
 	_bolt_angles.resize(MAX_BOLTS)
 
 	for i: int in MAX_BOLTS:
 		var btn := Button.new()
 		btn.name = "BoltBtn_%d" % i
-		btn.custom_minimum_size = Vector2(58.0, 58.0)
-		btn.size = Vector2(58.0, 58.0)
-		btn.pivot_offset = Vector2(29.0, 29.0)
+		btn.custom_minimum_size = Vector2(68.0, 68.0)
+		btn.size = Vector2(68.0, 68.0)
+		btn.pivot_offset = Vector2(34.0, 34.0)
 		btn.focus_mode = Control.FOCUS_ALL
 		btn.flat = true
 		btn.add_theme_stylebox_override("normal", _style_transparent)
@@ -106,20 +82,9 @@ func setup(bolt_count: int) -> void:
 	if workbench_3d != null:
 		workbench_3d.setup_stage1(_total_bolts)
 
-	_update_header_text()
 	visible = true
 	set_process(true)
 	_layout_bolts()
-	queue_redraw()
-
-
-func _update_header_text() -> void:
-	_title_label.text = "Lepas Baut Velg (%d / %d)" % [_next_bolt_idx, _total_bolts]
-	var dbl_pct: int = int(round((GameManager.get_double_bolt_chance() if GameManager != null else 0.0) * 100.0))
-	if dbl_pct > 0:
-		_double_chance_label.text = "Kunci Pas Elektrik aktif  •  Peluang 2x baut %d%%" % dbl_pct
-	else:
-		_double_chance_label.text = "Ketuk mur baut nomor %d untuk memutar kunci roda palang" % mini(_next_bolt_idx + 1, _total_bolts)
 
 
 func deactivate() -> void:
@@ -130,7 +95,6 @@ func deactivate() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and visible:
 		_layout_bolts()
-		queue_redraw()
 
 
 func _bolt_screen_pos(idx: int) -> Vector2:
@@ -154,8 +118,9 @@ func _layout_bolts() -> void:
 	for i: int in _total_bolts:
 		var btn: Button = _bolt_buttons[i]
 		var pos: Vector2 = _bolt_screen_pos(i)
-		btn.position = pos - btn.size * 0.5
-	_last_size = size
+		var px: float = clampf(pos.x - btn.size.x * 0.5, 0.0, maxf(0.0, size.x - btn.size.x))
+		var py: float = clampf(pos.y - btn.size.y * 0.5, 0.0, maxf(0.0, size.y - btn.size.y))
+		btn.position = Vector2(px, py)
 
 
 func _process(delta: float) -> void:
@@ -166,8 +131,6 @@ func _process(delta: float) -> void:
 
 	if _lock_timer > 0.0:
 		_lock_timer = maxf(0.0, _lock_timer - delta)
-
-	queue_redraw()
 
 
 func _on_bolt_pressed(index: int) -> void:
@@ -184,7 +147,6 @@ func _on_bolt_pressed(index: int) -> void:
 			AudioManager.play_sfx("ui_click", 0.65, -2.0)
 		if GameManager != null:
 			GameManager.vibrate_ms(40)
-		queue_redraw()
 		mistake_occurred.emit("wrong_bolt")
 		return
 
@@ -210,8 +172,7 @@ func _on_bolt_pressed(index: int) -> void:
 		if second_idx != -1:
 			workbench_3d.trigger_stage1_unscrew(second_idx, _next_bolt_idx)
 
-	_update_header_text()
-	queue_redraw()
+	bolt_unscrewed.emit(first_idx, maxi(0, _total_bolts - _next_bolt_idx))
 
 	if _next_bolt_idx >= _total_bolts:
 		deactivate()
@@ -222,27 +183,4 @@ func _mark_bolt_done(idx: int) -> void:
 	_bolt_removed[idx] = true
 	var btn: Button = _bolt_buttons[idx]
 	btn.disabled = true
-
-
-func _draw() -> void:
-	var font_disp: Font = Palette.font_display()
-	if font_disp == null:
-		return
-
-	# Gambar badge nomor baut mengambang tepat di atas mur baut 3D yang belum dilepas
-	for i: int in _total_bolts:
-		if _bolt_removed[i]:
-			continue
-		var p: Vector2 = _bolt_screen_pos(i)
-		var is_target: bool = (i == _next_bolt_idx)
-		var is_err: bool = is_target and (_lock_timer > 0.0)
-		var badge_offset := Vector2(0.0, 26.0 if p.y > size.y * 0.5 else -26.0)
-		var badge_p: Vector2 = p + badge_offset
-		var bg_col: Color = Palette.UI_CORAL if is_err else (Palette.UI_AMBER if is_target else Color(0.98, 0.96, 0.91, 0.92))
-		var rim_col: Color = Palette.UI_CORAL_DARK if is_err else (Palette.UI_AMBER_DARK if is_target else Palette.UI_WALNUT_BORDER)
-		var txt_col: Color = Palette.FLOUR_WHITE if is_err else Palette.UI_ESPRESSO
-		var rad: float = 15.0 if is_target else 13.0
-
-		draw_circle(badge_p, rad + 2.0, rim_col, true, -1.0, true)
-		draw_circle(badge_p, rad, bg_col, true, -1.0, true)
-		draw_string(font_disp, badge_p + Vector2(-12.0, 6.0), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 24.0, 16, txt_col)
+	btn.visible = false

@@ -22,6 +22,25 @@ class MeshBuilder:
 	func triangle_count() -> int:
 		return indices.size() / 3
 
+	static func _shade_vertex_color(base_c: Color, normal_world: Vector3) -> Color:
+		# Gradien hemisphere hangat yang dipanggang ke warna verteks (tanpa shader tambahan!):
+		# Permukaan menghadap atas sedikit lebih cerah keemasan, sisi bawah masuk ke bayangan karamel hangat.
+		if base_c.a < 0.99:
+			return base_c
+		var up_dot: float = clampf(normal_world.y, -1.0, 1.0)
+		var side_dot: float = clampf(normal_world.x * 0.55 - normal_world.z * 0.35, -1.0, 1.0)
+		var c: Color = base_c
+		if up_dot > 0.0:
+			c = c.lerp(Color("FFF6E2"), up_dot * 0.065)
+		else:
+			c = c.lerp(Color("422818"), (-up_dot) * 0.24)
+		if side_dot < 0.0:
+			c = c.lerp(Color("4A2E1C"), (-side_dot) * 0.085)
+		elif side_dot > 0.0:
+			c = c.lerp(Color("FFF3D6"), side_dot * 0.035)
+		c.a = base_c.a
+		return c
+
 	func add_tri(v0: Vector3, v1: Vector3, v2: Vector3, n0: Vector3, n1: Vector3, n2: Vector3, c: Color) -> void:
 		var base: int = verts.size()
 		# Pastikan winding CW (cross product berlawanan arah normal luar pada Godot).
@@ -33,9 +52,9 @@ class MeshBuilder:
 		normals.append(n0)
 		normals.append(n1)
 		normals.append(n2)
-		colors.append(c)
-		colors.append(c)
-		colors.append(c)
+		colors.append(_shade_vertex_color(c, n0))
+		colors.append(_shade_vertex_color(c, n1))
+		colors.append(_shade_vertex_color(c, n2))
 		if cross.dot(n_avg) > 0.0:
 			indices.append(base)
 			indices.append(base + 2)
@@ -57,10 +76,10 @@ class MeshBuilder:
 		normals.append(n1)
 		normals.append(n2)
 		normals.append(n3)
-		colors.append(c)
-		colors.append(c)
-		colors.append(c)
-		colors.append(c)
+		colors.append(_shade_vertex_color(c, n0))
+		colors.append(_shade_vertex_color(c, n1))
+		colors.append(_shade_vertex_color(c, n2))
+		colors.append(_shade_vertex_color(c, n3))
 		if cross.dot(n_avg) > 0.0:
 			# Swap winding menjadi CW
 			indices.append(base)
@@ -85,9 +104,10 @@ class MeshBuilder:
 		var n_basis: Basis = xform.basis.inverse().transposed()
 		var det_neg: bool = xform.basis.determinant() < 0.0
 		for i: int in pv.size():
+			var n_w: Vector3 = (n_basis * pn[i]).normalized()
 			verts.append(xform * pv[i])
-			normals.append((n_basis * pn[i]).normalized())
-			colors.append(c)
+			normals.append(n_w)
+			colors.append(_shade_vertex_color(c, n_w))
 		if not det_neg:
 			for idx: int in pi:
 				indices.append(base + idx)
@@ -401,4 +421,72 @@ static func get_shadow_disc(segments: int, radius: float, center_alpha: float) -
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_mesh_cache[key] = mesh
 	_tri_counts[key] = segments
+	return mesh
+
+
+static func get_glow_disc(segments: int, radius: float, glow_col: Color, center_alpha: float) -> ArrayMesh:
+	var key: String = "glow_%d_%.3f_%s_%.2f" % [segments, radius, glow_col.to_html(false), center_alpha]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+
+	var center_c := Color(glow_col.r, glow_col.g, glow_col.b, center_alpha)
+	var edge_c := Color(glow_col.r, glow_col.g, glow_col.b, 0.0)
+	verts.append(Vector3.ZERO)
+	normals.append(Vector3.BACK)
+	colors.append(center_c)
+	for s: int in segments:
+		var a: float = TAU * float(s) / float(segments)
+		verts.append(Vector3(cos(a) * radius, sin(a) * radius, 0.0))
+		normals.append(Vector3.BACK)
+		colors.append(edge_c)
+	for s: int in segments:
+		var next_s: int = ((s + 1) % segments) + 1
+		indices.append(0)
+		indices.append(next_s)
+		indices.append(s + 1)
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_mesh_cache[key] = mesh
+	_tri_counts[key] = segments
+	return mesh
+
+
+static func get_ao_strip(width: float, depth: float, alpha_inner: float) -> ArrayMesh:
+	# Pita bayangan kontak halus di pertemuan dinding & lantai (z = 0 gelap -> z = +depth transparan)
+	var key: String = "ao_strip_%.2f_%.2f_%.2f" % [width, depth, alpha_inner]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var hw: float = width * 0.5
+	var c_in := Color(Palette.SHADOW_BLOB.r, Palette.SHADOW_BLOB.g, Palette.SHADOW_BLOB.b, alpha_inner)
+	var c_out := Color(Palette.SHADOW_BLOB.r, Palette.SHADOW_BLOB.g, Palette.SHADOW_BLOB.b, 0.0)
+	var verts := PackedVector3Array([
+		Vector3(-hw, 0.0, 0.0),
+		Vector3(hw, 0.0, 0.0),
+		Vector3(hw, 0.0, depth),
+		Vector3(-hw, 0.0, depth),
+	])
+	var normals := PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP])
+	var colors := PackedColorArray([c_in, c_in, c_out, c_out])
+	var indices := PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_mesh_cache[key] = mesh
+	_tri_counts[key] = 2
 	return mesh

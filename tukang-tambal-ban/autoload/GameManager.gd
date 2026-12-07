@@ -140,17 +140,59 @@ const UPGRADES_CONFIG: Dictionary = {
 	},
 }
 
+const COSMETIC_CATEGORY_ORDER: Array[String] = ["tent", "sign", "outfit", "pet", "decor", "lamp"]
+
+const COSMETIC_CATEGORY_META: Dictionary = {
+	"tent": {"short": "Atap", "title": "Atap & Kanopi Bengkel", "badge": "ATAP"},
+	"sign": {"short": "Plang", "title": "Plang Ban Bengkel", "badge": "PLANG"},
+	"outfit": {"short": "Seragam", "title": "Seragam & Topi Mekanik", "badge": "BAJU"},
+	"pet": {"short": "Hewan", "title": "Hewan Peliharaan Bengkel", "badge": "HEWAN"},
+	"decor": {"short": "Dekor", "title": "Hiasan Bengkel & Trotoar", "badge": "DEKOR"},
+	"lamp": {"short": "Lampu", "title": "Lampu & Suasana Malam", "badge": "LAMPU"},
+}
+
 const COSMETICS_CONFIG: Dictionary = {
 	"tent": [
-		{"id": "tent_default", "name": "Terpal Biru Standar", "price": 0, "desc": "Terpal klasik bengkel pinggir jalan.", "iap_only": false},
-		{"id": "tent_pecel", "name": "Tenda Pecel Lele", "price": 75000, "desc": "Tenda oranye-kuning khas tenda malam.", "iap_only": false},
-		{"id": "tent_baja", "name": "Kanopi Baja Ringan Merah", "price": 250000, "desc": "Kanopi kokoh warna merah berani.", "iap_only": false},
-		{"id": "tent_sultan", "name": "Bengkel Modern Emas-Hitam", "price": 750000, "desc": "Tampilan premium emas-hitam.", "iap_only": false},
+		{"id": "tent_default", "name": "Terpal Biru Standar", "price": 0, "desc": "Terpal klasik bengkel pinggir jalan.", "bonus_tag": "", "swatch_a": "487EA8", "swatch_b": "3B6A8F", "iap_only": false},
+		{"id": "tent_emerald", "name": "Kanopi Daun Pandan", "price": 40000, "desc": "Atap hijau sejuk bergaris krem, bikin bengkel adem dipandang.", "bonus_tag": "", "swatch_a": "54916A", "swatch_b": "DCE8D3", "iap_only": false},
+		{"id": "tent_pecel", "name": "Tenda Pecel Lele", "price": 75000, "desc": "Tenda oranye-kuning khas tenda malam pinggir jalan.", "bonus_tag": "", "swatch_a": "EB8228", "swatch_b": "FCE38A", "iap_only": false},
+		{"id": "tent_baja", "name": "Kanopi Baja Ringan Merah", "price": 250000, "desc": "Kanopi kokoh warna merah berani berlapis lis baja.", "bonus_tag": "", "swatch_a": "C84337", "swatch_b": "A3352B", "iap_only": false},
+		{"id": "tent_retro", "name": "Kanopi Retro Pastel", "price": 380000, "desc": "Garis mint & koral bergaya kafe bengkel estetik.", "bonus_tag": "", "swatch_a": "7EC4B0", "swatch_b": "E07A5F", "iap_only": false},
+		{"id": "tent_sultan", "name": "Bengkel Modern Emas-Hitam", "price": 750000, "desc": "Tampilan premium emas-hitam bermahkota berkilau.", "bonus_tag": "", "swatch_a": "2A2320", "swatch_b": "F5B301", "iap_only": false},
+		{"id": "tent_balap", "name": "Atap Paddock Juara", "price": 1200000, "desc": "Atap merah-emas ala tim balap pro + piala mini di lis atap.", "bonus_tag": "+Rp 3.000/unit", "swatch_a": "C6342C", "swatch_b": "F5B301", "iap_only": false},
+	],
+	"sign": [
+		{"id": "sign_wood", "name": "Ban Bekas Klasik", "price": 0, "desc": "Ban bekas legendaris bertuliskan cat putih TAMBAL BAN khas pinggir jalan Indonesia.", "bonus_tag": "", "swatch_a": "2E2926", "swatch_b": "F7F4EC", "iap_only": false},
+		{"id": "sign_retro", "name": "Ban Retro Whitewall", "price": 55000, "desc": "Ban klasik bergaris putih & biru enamel lengkap dengan paku krom.", "bonus_tag": "", "swatch_a": "354A61", "swatch_b": "FFFBF5", "iap_only": false},
+		{"id": "sign_neon", "name": "Ban Neon Nyala", "price": 180000, "desc": "Ban bekas berbingkai cincin neon amber hangat yang mencolok di jalan.", "bonus_tag": "+Rp 1.000/unit", "swatch_a": "2B2420", "swatch_b": "FFAA44", "iap_only": false},
+		{"id": "sign_sultan", "name": "Ban Emas Sultan", "price": 550000, "desc": "Ban hitam legam bervelg emas metalik, bintang kembar, & mahkota mini.", "bonus_tag": "+Rp 2.500/unit", "swatch_a": "1D1A18", "swatch_b": "F5B301", "iap_only": false},
+	],
+	"outfit": [
+		{"id": "outfit_default", "name": "Kaos Oranye & Topi Biru", "price": 0, "desc": "Seragam mekanik andalan sehari-hari.", "bonus_tag": "", "swatch_a": "EB8228", "swatch_b": "487EA8", "iap_only": false},
+		{"id": "outfit_denim", "name": "Wearpack Denim Bengkel", "price": 45000, "desc": "Baju kerja biru denim klasik, topi merah, & apron kulit.", "bonus_tag": "", "swatch_a": "4B6D8E", "swatch_b": "C84337", "iap_only": false},
+		{"id": "outfit_ojol", "name": "Jaket Hijau Kilat", "price": 110000, "desc": "Jaket hijau segar & topi sport ala kru gerak cepat.", "bonus_tag": "", "swatch_a": "3BA55D", "swatch_b": "2B2420", "iap_only": false},
+		{"id": "outfit_racing", "name": "Seragam Kru Pitstop", "price": 280000, "desc": "Baju pitstop merah-putih & kunci emas. Peluang dobel baut +8%.", "bonus_tag": "+8% Dobel Baut", "swatch_a": "C6342C", "swatch_b": "FAF1DF", "iap_only": false},
+		{"id": "outfit_sultan", "name": "Jas Juragan Bengkel", "price": 650000, "desc": "Rompi espresso-emas, mahkota juragan, & kunci emas murni.", "bonus_tag": "+Rp 2.500/unit", "swatch_a": "2A2320", "swatch_b": "F5B301", "iap_only": false},
 	],
 	"pet": [
-		{"id": "pet_none", "name": "Tidak Ada", "price": 0, "desc": "Fokus kerja sendiri tanpa hewan peliharaan.", "iap_only": false},
-		{"id": "pet_cat_oyen", "name": "Kucing Oren Tidur", "price": 120000, "desc": "Otomatis memberi bonus tip +Rp 1.500 per kendaraan.", "iap_only": false},
-		{"id": "pet_rooster", "name": "Ayam Jago", "price": 300000, "desc": "Menambah +3 detik durasi shift harian.", "iap_only": false},
+		{"id": "pet_none", "name": "Tidak Ada", "price": 0, "desc": "Fokus kerja sendiri tanpa hewan peliharaan.", "bonus_tag": "", "swatch_a": "E7D7BF", "swatch_b": "C4AD8E", "iap_only": false},
+		{"id": "pet_cat_oyen", "name": "Kucing Oren Tidur", "price": 120000, "desc": "Otomatis memberi bonus tip +Rp 1.500 per kendaraan.", "bonus_tag": "+Rp 1.500/unit", "swatch_a": "D9822B", "swatch_b": "F9D371", "iap_only": false},
+		{"id": "pet_rooster", "name": "Ayam Jago", "price": 300000, "desc": "Berkokok semangat, menambah +3 detik durasi shift harian.", "bonus_tag": "+3d Shift", "swatch_a": "FFFBF5", "swatch_b": "C84337", "iap_only": false},
+		{"id": "pet_shiba", "name": "Anjing Penjaga Ceria", "price": 450000, "desc": "Berekor melambai menghibur pelanggan. Sabar antrean lebih awet 8%.", "bonus_tag": "-8% Sabar Antre", "swatch_a": "D88B44", "swatch_b": "FFFBF5", "iap_only": false},
+		{"id": "pet_parrot", "name": "Burung Beo Bengkel", "price": 600000, "desc": "Pandai menyapa pelanggan! Tip +Rp 2.500 & +2 detik durasi shift.", "bonus_tag": "+Rp 2.500 & +2d", "swatch_a": "3E9B8B", "swatch_b": "FCE38A", "iap_only": false},
+	],
+	"decor": [
+		{"id": "decor_none", "name": "Bengkel Polos", "price": 0, "desc": "Tampilan rapi bersih tanpa hiasan tambahan.", "bonus_tag": "", "swatch_a": "E7D7BF", "swatch_b": "C4AD8E", "iap_only": false},
+		{"id": "decor_pennant", "name": "Bendera Rumbai Meriah", "price": 35000, "desc": "Untaian bendera segitiga warna-warni di bawah lis atap.", "bonus_tag": "", "swatch_a": "EB8228", "swatch_b": "7EC4B0", "iap_only": false},
+		{"id": "decor_bensin", "name": "Rak Bensin Eceran", "price": 95000, "desc": "Rak botolan bensin eceran khas pinggir jalan. Tambah tip +Rp 800/unit.", "bonus_tag": "+Rp 800/unit", "swatch_a": "E8A636", "swatch_b": "C84337", "iap_only": false},
+		{"id": "decor_coffee", "name": "Gerobak Warkop Mini", "price": 220000, "desc": "Kios kopi & toples kerupuk di samping bengkel. Sabar antre +6% awet.", "bonus_tag": "-6% Sabar Antre", "swatch_a": "8C4A1E", "swatch_b": "B5EAD7", "iap_only": false},
+		{"id": "decor_trophy", "name": "Piala & Panji Juara", "price": 480000, "desc": "Panji kembar di gerbang & pajangan piala emas di meja kerja.", "bonus_tag": "+Rp 2.000/unit", "swatch_a": "F5B301", "swatch_b": "C84337", "iap_only": false},
+	],
+	"lamp": [
+		{"id": "lamp_default", "name": "Lampu Jalan Standar", "price": 0, "desc": "Tiang lampu besi cokelat klasik dengan bohlam hangat.", "bonus_tag": "", "swatch_a": "5A2E12", "swatch_b": "FFAA44", "iap_only": false},
+		{"id": "lamp_string", "name": "Lampu Bohlam Kafe", "price": 65000, "desc": "Deretan 7 bohlam gantung hangat ala kafe di bawah kanopi.", "bonus_tag": "", "swatch_a": "FFAA44", "swatch_b": "FFFBF5", "iap_only": false},
+		{"id": "lamp_lantern", "name": "Lampion Merah Hangat", "price": 165000, "desc": "Lampion gantung bercahaya di gerbang & sudut atap. Sabar antre +5% awet.", "bonus_tag": "-5% Sabar Antre", "swatch_a": "D64538", "swatch_b": "F5B301", "iap_only": false},
+		{"id": "lamp_spot", "name": "Lampu Sorot Showroom", "price": 420000, "desc": "3 lampu sorot perak modern & tiang lampu ganda yang elegan.", "bonus_tag": "+Rp 1.800/unit", "swatch_a": "E5DEC9", "swatch_b": "FFAA44", "iap_only": false},
 	],
 }
 
@@ -339,12 +381,92 @@ func get_upgrade_level(upgrade_id: String) -> int:
 
 func get_equipped_cosmetic(category: String) -> String:
 	var eq: Dictionary = _state().get("equipped_cosmetics", {}) as Dictionary
-	return str(eq.get(category, "tent_default" if category == "tent" else "pet_none"))
+	var def_id: String = str(SaveManager.COSMETIC_DEFAULTS.get(category, ""))
+	return str(eq.get(category, def_id))
+
+
+func get_cosmetic_entry(category: String, item_id: String) -> Dictionary:
+	if not COSMETICS_CONFIG.has(category):
+		return {}
+	for entry: Dictionary in (COSMETICS_CONFIG[category] as Array):
+		if str(entry["id"]) == item_id:
+			return entry
+	return {}
+
+
+func get_total_cosmetic_count() -> int:
+	var total: int = 0
+	for cat: String in COSMETIC_CATEGORY_ORDER:
+		total += (COSMETICS_CONFIG[cat] as Array).size()
+	return total
+
+
+func get_unlocked_cosmetic_count() -> int:
+	var count: int = 0
+	for cat: String in COSMETIC_CATEGORY_ORDER:
+		for entry: Dictionary in (COSMETICS_CONFIG[cat] as Array):
+			if is_cosmetic_unlocked(str(entry["id"])):
+				count += 1
+	return count
+
+
+func get_cosmetic_tip_bonus() -> int:
+	var bonus: int = 0
+	match get_equipped_cosmetic("tent"):
+		"tent_balap":
+			bonus += 3000
+	match get_equipped_cosmetic("sign"):
+		"sign_neon":
+			bonus += 1000
+		"sign_sultan":
+			bonus += 2500
+	match get_equipped_cosmetic("outfit"):
+		"outfit_sultan":
+			bonus += 2500
+	match get_equipped_cosmetic("pet"):
+		"pet_cat_oyen":
+			bonus += 1500
+		"pet_parrot":
+			bonus += 2500
+	match get_equipped_cosmetic("decor"):
+		"decor_bensin":
+			bonus += 800
+		"decor_trophy":
+			bonus += 2000
+	match get_equipped_cosmetic("lamp"):
+		"lamp_spot":
+			bonus += 1800
+	return bonus
+
+
+func get_cosmetic_shift_bonus_sec() -> float:
+	match get_equipped_cosmetic("pet"):
+		"pet_rooster":
+			return 3.0
+		"pet_parrot":
+			return 2.0
+	return 0.0
+
+
+func get_cosmetic_patience_slow_bonus() -> float:
+	var slow: float = 0.0
+	if get_equipped_cosmetic("pet") == "pet_shiba":
+		slow += 0.08
+	if get_equipped_cosmetic("decor") == "decor_coffee":
+		slow += 0.06
+	if get_equipped_cosmetic("lamp") == "lamp_lantern":
+		slow += 0.05
+	return slow
 
 
 func is_cosmetic_unlocked(item_id: String) -> bool:
 	var unlocked: Array = _state().get("unlocked_cosmetics", []) as Array
 	return item_id in unlocked
+
+
+func is_music_enabled() -> bool:
+	var settings: Dictionary = _state().get("settings", {}) as Dictionary
+	return bool(settings.get("music_enabled", true))
 
 
 func is_sfx_enabled() -> bool:
@@ -382,6 +504,7 @@ func set_setting(key: String, value: Variant) -> void:
 func _sync_audio_and_haptics() -> void:
 	if AudioManager != null:
 		AudioManager.set_sfx_enabled(is_sfx_enabled())
+		AudioManager.set_music_enabled(is_music_enabled())
 
 
 func vibrate_ms(duration_ms: int) -> void:
@@ -399,7 +522,8 @@ static func get_shift_duration_for_day(day_number: int, has_rooster: bool) -> fl
 
 
 func get_shift_duration() -> float:
-	return get_shift_duration_for_day(get_current_day(), get_equipped_cosmetic("pet") == "pet_rooster")
+	var base: float = get_shift_duration_for_day(get_current_day(), false)
+	return base + get_cosmetic_shift_bonus_sec()
 
 
 static func get_spawn_interval_for_day(day_number: int) -> float:
@@ -433,7 +557,8 @@ func get_upgrade_cost(upgrade_id: String) -> int:
 
 func get_double_bolt_chance() -> float:
 	var lvl: int = get_upgrade_level("wrench_level")
-	return clampf(0.10 * float(lvl - 1), 0.0, 0.90)
+	var outfit_bonus: float = 0.08 if get_equipped_cosmetic("outfit") == "outfit_racing" else 0.0
+	return clampf(0.10 * float(lvl - 1) + outfit_bonus, 0.0, 0.95)
 
 
 func get_patch_zone_multiplier() -> float:
@@ -463,7 +588,7 @@ func get_pump_fill_rate() -> float:
 
 func get_waiting_patience_rate_multiplier() -> float:
 	var lvl: int = get_upgrade_level("lounge_level")
-	return maxf(0.25, 1.0 - 0.05 * float(lvl - 1))
+	return maxf(0.25, 1.0 - 0.05 * float(lvl - 1) - get_cosmetic_patience_slow_bonus())
 
 
 func get_tariff_multiplier() -> float:
@@ -529,8 +654,7 @@ func record_vehicle_completed(vehicle_cfg: Dictionary, patch_perfect: bool, pati
 		tip += int(round(base_pay * 0.25))
 	if str(vehicle_cfg["id"]) == "V03" and patience_ratio > 0.50:
 		tip += 3000
-	if get_equipped_cosmetic("pet") == "pet_cat_oyen":
-		tip += 1500
+	tip += get_cosmetic_tip_bonus()
 	var total: int = pay_int + tip
 	shift_earned_money += total
 	shift_vehicles_served += 1
