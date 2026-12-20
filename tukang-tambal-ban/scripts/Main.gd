@@ -666,6 +666,7 @@ func _on_rewarded_ad_completed(reward_type: String) -> void:
 			ui.recap_earned_label.text = "%s (+2x BONUS!)" % GameManager.format_rp(GameManager.shift_earned_money)
 			if bonus > 0:
 				ui.recap_double_btn.disabled = true
+				ui.sync_tread_button_state(ui.recap_double_btn)
 
 
 func _on_rewarded_ad_failed(reward_type: String, _reason: String) -> void:

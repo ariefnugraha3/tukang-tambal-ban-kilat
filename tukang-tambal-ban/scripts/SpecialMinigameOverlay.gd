@@ -135,7 +135,7 @@ func _build_ui() -> void:
 	sp_sb.bg_color = Color(0.24, 0.15, 0.09, 0.88)
 	sp_sb.border_color = Palette.UI_AMBER
 	sp_sb.set_border_width_all(2)
-	sp_sb.set_corner_radius_all(12)
+	sp_sb.set_corner_radius_all(3)
 	sp_sb.content_margin_left = 10
 	sp_sb.content_margin_right = 10
 	sp_sb.content_margin_top = 3
@@ -152,14 +152,14 @@ func _build_ui() -> void:
 	_stage_pill_lbl.name = "SpecialStagePill"
 	_stage_pill_lbl.text = "● ○  1/2"
 	_stage_pill_lbl.add_theme_font_override("font", Palette.font_display())
-	_stage_pill_lbl.add_theme_font_size_override("font_size", 13)
+	_stage_pill_lbl.add_theme_font_size_override("font_size", 15)
 	_stage_pill_lbl.add_theme_color_override("font_color", Color("F8C668"))
 	left_hb.add_child(_stage_pill_lbl)
 
 	_title_lbl = Label.new()
 	_title_lbl.name = "SpecialTitleLabel"
 	_title_lbl.add_theme_font_override("font", Palette.font_display())
-	_title_lbl.add_theme_font_size_override("font_size", 15)
+	_title_lbl.add_theme_font_size_override("font_size", 17)
 	_title_lbl.add_theme_color_override("font_color", Palette.FLOUR_WHITE)
 	left_hb.add_child(_title_lbl)
 
@@ -174,7 +174,7 @@ func _build_ui() -> void:
 	pp_sb.bg_color = Color(0.96, 0.89, 0.74, 0.94)
 	pp_sb.border_color = Palette.UI_WALNUT_BORDER
 	pp_sb.set_border_width_all(2)
-	pp_sb.set_corner_radius_all(12)
+	pp_sb.set_corner_radius_all(3)
 	pp_sb.content_margin_left = 10
 	pp_sb.content_margin_right = 10
 	pp_sb.content_margin_top = 3
@@ -187,7 +187,7 @@ func _build_ui() -> void:
 	_progress_lbl.text = "0 / 3"
 	_progress_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_progress_lbl.add_theme_font_override("font", Palette.font_display())
-	_progress_lbl.add_theme_font_size_override("font_size", 15)
+	_progress_lbl.add_theme_font_size_override("font_size", 17)
 	_progress_lbl.add_theme_color_override("font_color", Palette.UI_ESPRESSO)
 	prog_pill.add_child(_progress_lbl)
 
@@ -298,7 +298,7 @@ func _make_btn_sb(bg: Color, lip: Color, bottom_w: int) -> StyleBoxFlat:
 	sb.border_color = lip
 	sb.set_border_width_all(2)
 	sb.border_width_bottom = bottom_w
-	sb.set_corner_radius_all(15)
+	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
 	sb.content_margin_top = 6

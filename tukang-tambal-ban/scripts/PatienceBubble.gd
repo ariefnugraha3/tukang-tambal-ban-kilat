@@ -7,7 +7,7 @@ extends Control
 
 const BAR_CANVAS_SIZE := Vector2(92.0, 20.0)
 const BAR_RECT := Rect2(5.0, 4.0, 82.0, 11.0)
-const CORNER_R: int = 5
+const CORNER_R: int = 2
 
 const INK_DARK := Color("4A3020")
 const TRACK_BG := Color("31241D")
@@ -54,7 +54,7 @@ func _ensure_styleboxes() -> void:
 
 	_gloss_sb = StyleBoxFlat.new()
 	_gloss_sb.bg_color = Color(1.0, 1.0, 1.0, 0.45)
-	_gloss_sb.set_corner_radius_all(2)
+	_gloss_sb.set_corner_radius_all(1)
 
 	_border_sb = StyleBoxFlat.new()
 	_border_sb.draw_center = false
