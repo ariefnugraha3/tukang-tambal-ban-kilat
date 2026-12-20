@@ -23,6 +23,14 @@ const SFX_ORDER: Array[String] = [
 	"horn_angry",
 	"cash_register",
 	"ui_click",
+	"train_horn",
+	"heli_thump",
+	"drone_buzz",
+	"plane_zoom",
+	"ship_horn",
+	"metal_clang",
+	"tape_slap",
+	"water_plug",
 ]
 
 var _sfx_streams: Dictionary[String, AudioStreamWAV] = {}
@@ -338,6 +346,22 @@ func _synthesize_sfx(sfx_id: String) -> AudioStreamWAV:
 			samples = _gen_horn_angry()
 		"cash_register":
 			samples = _gen_cash_register()
+		"train_horn":
+			samples = _gen_train_horn()
+		"heli_thump":
+			samples = _gen_heli_thump()
+		"drone_buzz":
+			samples = _gen_drone_buzz()
+		"plane_zoom":
+			samples = _gen_plane_zoom()
+		"ship_horn":
+			samples = _gen_ship_horn()
+		"metal_clang":
+			samples = _gen_metal_clang()
+		"tape_slap":
+			samples = _gen_tape_slap()
+		"water_plug":
+			samples = _gen_water_plug()
 		_:
 			samples = _gen_ui_click()
 	return make_pcm16_wav(samples, MIX_RATE, false)
@@ -347,12 +371,22 @@ func _gen_wrench_tap() -> PackedFloat32Array:
 	var n: int = int(0.085 * float(MIX_RATE))
 	var out := PackedFloat32Array()
 	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var w1: float = TAU * 920.0 * inv_rate
+	var w2: float = TAU * 1840.0 * inv_rate
+	var w3: float = TAU * 2760.0 * inv_rate
+	var wc: float = TAU * 260.0 * inv_rate
+	var decay_m: float = exp(-48.0 * inv_rate)
+	var decay_c: float = exp(-95.0 * inv_rate)
+	var env: float = 1.0
+	var env_c: float = 0.5
 	for i: int in n:
-		var t: float = float(i) / float(MIX_RATE)
-		var env: float = exp(-t * 48.0)
-		var metal: float = sin(TAU * 920.0 * t) * 0.55 + sin(TAU * 1840.0 * t) * 0.30 + sin(TAU * 2760.0 * t) * 0.15
-		var click: float = sin(TAU * 260.0 * t) * exp(-t * 95.0) * 0.5
+		var fi: float = float(i)
+		var metal: float = sin(w1 * fi) * 0.55 + sin(w2 * fi) * 0.30 + sin(w3 * fi) * 0.15
+		var click: float = sin(wc * fi) * env_c
 		out[i] = clampf((metal * env + click) * 0.65, -0.95, 0.95)
+		env *= decay_m
+		env_c *= decay_c
 	return out
 
 
@@ -360,15 +394,23 @@ func _gen_patch_good() -> PackedFloat32Array:
 	var n: int = int(0.18 * float(MIX_RATE))
 	var out := PackedFloat32Array()
 	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var start_c: int = int(0.05 * float(MIX_RATE))
+	var decay_p: float = exp(-28.0 * inv_rate)
+	var decay_c: float = exp(-22.0 * inv_rate)
+	var wc: float = TAU * 660.0 * inv_rate
+	var env_p: float = 0.55
+	var env_c: float = 0.45
 	for i: int in n:
-		var t: float = float(i) / float(MIX_RATE)
-		var thump_freq: float = lerpf(180.0, 420.0, clampf(t / 0.08, 0.0, 1.0))
-		var pop: float = sin(TAU * thump_freq * t) * exp(-t * 28.0) * 0.55
-		var chime: float = 0.0
-		if t >= 0.05:
-			var tc: float = t - 0.05
-			chime = sin(TAU * 660.0 * tc) * exp(-tc * 22.0) * 0.45
-		out[i] = clampf(pop + chime, -0.95, 0.95)
+		var t: float = float(i) * inv_rate
+		var u: float = minf(1.0, t * 12.5)
+		var thump_freq: float = 180.0 + 240.0 * u
+		var val: float = sin(TAU * thump_freq * t) * env_p
+		if i >= start_c:
+			val += sin(wc * float(i - start_c)) * env_c
+			env_c *= decay_c
+		out[i] = clampf(val, -0.95, 0.95)
+		env_p *= decay_p
 	return out
 
 
@@ -376,17 +418,24 @@ func _gen_patch_perfect() -> PackedFloat32Array:
 	var n: int = int(0.32 * float(MIX_RATE))
 	var out := PackedFloat32Array()
 	out.resize(n)
-	var freqs: Array[float] = [523.25, 659.25, 783.99, 1046.5]
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var decay_k: float = exp(-14.0 * inv_rate)
+	var attack_len: int = maxi(1, int(0.005 * float(MIX_RATE)))
+	var inv_attack: float = 1.0 / float(attack_len)
+	var freqs: PackedFloat32Array = PackedFloat32Array([523.25, 659.25, 783.99, 1046.5])
+	for k: int in 4:
+		var start_i: int = int(float(k) * 0.045 * float(MIX_RATE))
+		var w1: float = TAU * freqs[k] * inv_rate
+		var w2: float = w1 * 2.0
+		var env: float = 0.32
+		for i: int in range(start_i, n):
+			var di: int = i - start_i
+			var att: float = float(di) * inv_attack if di < attack_len else 1.0
+			var fdi: float = float(di)
+			out[i] += (sin(w1 * fdi) + 0.25 * sin(w2 * fdi)) * env * att
+			env *= decay_k
 	for i: int in n:
-		var t: float = float(i) / float(MIX_RATE)
-		var sum_val: float = 0.0
-		for k: int in freqs.size():
-			var start_t: float = float(k) * 0.045
-			if t >= start_t:
-				var dt_k: float = t - start_t
-				var env_k: float = exp(-dt_k * 14.0) * minf(1.0, dt_k / 0.005)
-				sum_val += (sin(TAU * freqs[k] * dt_k) + 0.25 * sin(TAU * freqs[k] * 2.0 * dt_k)) * env_k * 0.32
-		out[i] = clampf(sum_val, -0.95, 0.95)
+		out[i] = clampf(out[i], -0.95, 0.95)
 	return out
 
 
@@ -394,14 +443,17 @@ func _gen_pump_tick() -> PackedFloat32Array:
 	var n: int = int(0.06 * float(MIX_RATE))
 	var out := PackedFloat32Array()
 	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var w: float = TAU * 310.0 * inv_rate
+	var decay: float = exp(-60.0 * inv_rate)
+	var env: float = 1.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4207
 	for i: int in n:
-		var t: float = float(i) / float(MIX_RATE)
-		var env: float = exp(-t * 60.0)
-		var hiss: float = rng.randf_range(-1.0, 1.0) * 0.28
-		var tone: float = sin(TAU * 310.0 * t) * 0.40
+		var hiss: float = rng.randf_range(-0.28, 0.28)
+		var tone: float = sin(w * float(i)) * 0.40
 		out[i] = clampf((hiss + tone) * env, -0.90, 0.90)
+		env *= decay
 	return out
 
 
@@ -409,14 +461,22 @@ func _gen_tire_pop() -> PackedFloat32Array:
 	var n: int = int(0.40 * float(MIX_RATE))
 	var out := PackedFloat32Array()
 	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var decay_b: float = exp(-10.0 * inv_rate)
+	var decay_n: float = exp(-8.5 * inv_rate)
+	var env_b: float = 0.72
+	var env_n: float = 0.45
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9091
 	for i: int in n:
-		var t: float = float(i) / float(MIX_RATE)
-		var boom_freq: float = lerpf(160.0, 38.0, clampf(t / 0.22, 0.0, 1.0))
-		var boom: float = sin(TAU * boom_freq * t) * exp(-t * 10.0) * 0.72
-		var noise: float = rng.randf_range(-1.0, 1.0) * exp(-t * 8.5) * 0.45
+		var t: float = float(i) * inv_rate
+		var u: float = minf(1.0, t * (1.0 / 0.22))
+		var boom_freq: float = 160.0 - 122.0 * u
+		var boom: float = sin(TAU * boom_freq * t) * env_b
+		var noise: float = rng.randf_range(-1.0, 1.0) * env_n
 		out[i] = clampf(boom + noise, -0.95, 0.95)
+		env_b *= decay_b
+		env_n *= decay_n
 	return out
 
 
@@ -424,18 +484,25 @@ func _gen_horn_angry() -> PackedFloat32Array:
 	var n: int = int(0.44 * float(MIX_RATE))
 	var out := PackedFloat32Array()
 	out.resize(n)
-	for i: int in n:
-		var t: float = float(i) / float(MIX_RATE)
-		var pulse_1: float = 1.0 if (t >= 0.0 and t < 0.14) else 0.0
-		var pulse_2: float = 1.0 if (t >= 0.18 and t < 0.42) else 0.0
-		var gate: float = maxf(pulse_1, pulse_2)
-		var f1: float = 340.0
-		var f2: float = 415.0
-		var brass: float = 0.0
-		for h: int in [1, 2, 3]:
-			var fh: float = float(h)
-			brass += (sin(TAU * f1 * fh * t) + sin(TAU * f2 * fh * t)) / (fh * 1.4)
-		out[i] = clampf(brass * gate * 0.28, -0.92, 0.92)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var p1_end: int = int(0.14 * float(MIX_RATE))
+	var p2_start: int = int(0.18 * float(MIX_RATE))
+	var p2_end: int = mini(n, int(0.42 * float(MIX_RATE)))
+	var w1: float = TAU * 340.0 * inv_rate
+	var w2: float = TAU * 415.0 * inv_rate
+	var k1: float = 0.28 / 1.4
+	var k2: float = 0.28 / 2.8
+	var k3: float = 0.28 / 4.2
+	for i: int in p1_end:
+		var a1: float = w1 * float(i)
+		var a2: float = w2 * float(i)
+		var v: float = (sin(a1) + sin(a2)) * k1 + (sin(a1 * 2.0) + sin(a2 * 2.0)) * k2 + (sin(a1 * 3.0) + sin(a2 * 3.0)) * k3
+		out[i] = clampf(v, -0.92, 0.92)
+	for i: int in range(p2_start, p2_end):
+		var a1: float = w1 * float(i)
+		var a2: float = w2 * float(i)
+		var v: float = (sin(a1) + sin(a2)) * k1 + (sin(a1 * 2.0) + sin(a2 * 2.0)) * k2 + (sin(a1 * 3.0) + sin(a2 * 3.0)) * k3
+		out[i] = clampf(v, -0.92, 0.92)
 	return out
 
 
@@ -443,14 +510,23 @@ func _gen_cash_register() -> PackedFloat32Array:
 	var n: int = int(0.36 * float(MIX_RATE))
 	var out := PackedFloat32Array()
 	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var start_c: int = int(0.07 * float(MIX_RATE))
+	var wk: float = TAU * 1318.5 * inv_rate
+	var wc1: float = TAU * 2093.0 * inv_rate
+	var wc2: float = TAU * 3136.0 * inv_rate
+	var decay_k: float = exp(-24.0 * inv_rate)
+	var decay_c: float = exp(-11.0 * inv_rate)
+	var env_k: float = 0.42
+	var env_c: float = 0.48
 	for i: int in n:
-		var t: float = float(i) / float(MIX_RATE)
-		var ka: float = sin(TAU * 1318.5 * t) * exp(-t * 24.0) * 0.42
-		var ching: float = 0.0
-		if t >= 0.07:
-			var tc: float = t - 0.07
-			ching = (sin(TAU * 2093.0 * tc) + 0.45 * sin(TAU * 3136.0 * tc)) * exp(-tc * 11.0) * 0.48
-		out[i] = clampf(ka + ching, -0.95, 0.95)
+		var val: float = sin(wk * float(i)) * env_k
+		if i >= start_c:
+			var dc: float = float(i - start_c)
+			val += (sin(wc1 * dc) + 0.45 * sin(wc2 * dc)) * env_c
+			env_c *= decay_c
+		out[i] = clampf(val, -0.95, 0.95)
+		env_k *= decay_k
 	return out
 
 
@@ -458,8 +534,185 @@ func _gen_ui_click() -> PackedFloat32Array:
 	var n: int = int(0.042 * float(MIX_RATE))
 	var out := PackedFloat32Array()
 	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var w: float = TAU * 620.0 * inv_rate
+	var decay: float = exp(-85.0 * inv_rate)
+	var env: float = 0.42
 	for i: int in n:
-		var t: float = float(i) / float(MIX_RATE)
-		var env: float = exp(-t * 85.0)
-		out[i] = clampf(sin(TAU * 620.0 * t) * env * 0.42, -0.85, 0.85)
+		out[i] = clampf(sin(w * float(i)) * env, -0.85, 0.85)
+		env *= decay
+	return out
+
+
+func _gen_train_horn() -> PackedFloat32Array:
+	# Peluit uap kereta ceria dua kali "TUUT-TUUUUT!" (akor tiga nada hangat)
+	var n: int = int(0.62 * float(MIX_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var p1_end: int = int(0.18 * float(MIX_RATE))
+	var p2_start: int = int(0.24 * float(MIX_RATE))
+	var p2_end: int = int(0.58 * float(MIX_RATE))
+	var f1: float = 392.0 # G4
+	var f2: float = 493.88 # B4
+	var f3: float = 587.33 # D5
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1008
+	for i: int in n:
+		var env: float = 0.0
+		if i < p1_end:
+			var u1: float = float(i) / float(maxi(1, p1_end))
+			env = minf(1.0, u1 * 12.0) * minf(1.0, (1.0 - u1) * 7.0)
+		elif i >= p2_start and i < p2_end:
+			var u2: float = float(i - p2_start) / float(maxi(1, p2_end - p2_start))
+			env = minf(1.0, u2 * 10.0) * minf(1.0, (1.0 - u2) * 5.0)
+		if env <= 0.001:
+			continue
+		var t: float = float(i) * inv_rate
+		var chord: float = (sin(TAU * f1 * t) * 0.42 + sin(TAU * f2 * t) * 0.34 + sin(TAU * f3 * t) * 0.24)
+		var breath: float = rng.randf_range(-0.14, 0.14)
+		out[i] = clampf((chord + breath) * env * 0.58, -0.92, 0.92)
+	return out
+
+
+func _gen_heli_thump() -> PackedFloat32Array:
+	# Suara baling-baling helikopter lucu "wup-wup-wup-wup!"
+	var n: int = int(0.46 * float(MIX_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2009
+	var phase: float = 0.0
+	for i: int in n:
+		var t: float = float(i) * inv_rate
+		var chop: float = 0.28 + 0.72 * pow(0.5 + 0.5 * sin(TAU * 13.0 * t), 2.2)
+		var env: float = minf(1.0, t * 20.0) * minf(1.0, (0.46 - t) * 8.0)
+		phase += TAU * (82.0 + 18.0 * sin(TAU * 13.0 * t)) * inv_rate
+		var thump: float = sin(phase) * 0.55
+		var air: float = rng.randf_range(-0.36, 0.36)
+		out[i] = clampf((thump + air) * chop * env * 0.85, -0.92, 0.92)
+	return out
+
+
+func _gen_drone_buzz() -> PackedFloat32Array:
+	# Dengungan drone mainan ngebut "bzzz-wiing!"
+	var n: int = int(0.36 * float(MIX_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var phase: float = 0.0
+	for i: int in n:
+		var t: float = float(i) * inv_rate
+		var u: float = t / 0.36
+		var freq: float = 340.0 + 190.0 * sin(u * PI) + 32.0 * sin(TAU * 28.0 * t)
+		phase += TAU * freq * inv_rate
+		var env: float = minf(1.0, u * 12.0) * minf(1.0, (1.0 - u) * 5.0)
+		var val: float = sin(phase) * 0.45 + sin(phase * 2.0) * 0.24 + sin(phase * 3.0) * 0.12
+		out[i] = clampf(val * env * 0.52, -0.88, 0.88)
+	return out
+
+
+func _gen_plane_zoom() -> PackedFloat32Array:
+	# Suara pesawat baling-baling retro menukik "ngiuuung-brem!"
+	var n: int = int(0.52 * float(MIX_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4011
+	var phase: float = 0.0
+	for i: int in n:
+		var t: float = float(i) * inv_rate
+		var u: float = t / 0.52
+		var freq: float = 165.0 + 145.0 * sin(u * PI) + 18.0 * sin(TAU * 22.0 * t)
+		phase += TAU * freq * inv_rate
+		var env: float = minf(1.0, u * 10.0) * minf(1.0, (1.0 - u) * 4.0)
+		var engine: float = sin(phase) * 0.50 + sin(phase * 2.0) * 0.28 + rng.randf_range(-0.18, 0.18)
+		out[i] = clampf(engine * env * 0.65, -0.92, 0.92)
+	return out
+
+
+func _gen_ship_horn() -> PackedFloat32Array:
+	# Klakson kapal laut dalam dan lucu "BWOOOOOONG!"
+	var n: int = int(0.76 * float(MIX_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var f1: float = 110.0 # A2
+	var f2: float = 138.59 # C#3
+	var f3: float = 164.81 # E3
+	for i: int in n:
+		var t: float = float(i) * inv_rate
+		var u: float = t / 0.76
+		var env: float = minf(1.0, u * 9.0) * minf(1.0, (1.0 - u) * 3.8)
+		var wobble: float = 1.0 + 0.012 * sin(TAU * 5.0 * t)
+		var v: float = (
+			sin(TAU * f1 * wobble * t) * 0.45
+			+ sin(TAU * f1 * 2.0 * wobble * t) * 0.20
+			+ sin(TAU * f2 * wobble * t) * 0.24
+			+ sin(TAU * f3 * wobble * t) * 0.18
+		)
+		out[i] = clampf(v * env * 0.68, -0.94, 0.94)
+	return out
+
+
+func _gen_metal_clang() -> PackedFloat32Array:
+	# Getok paku rel kereta "KLANG!"
+	var n: int = int(0.20 * float(MIX_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var d1: float = exp(-18.0 * inv_rate)
+	var d2: float = exp(-28.0 * inv_rate)
+	var e1: float = 0.85
+	var e2: float = 0.55
+	for i: int in n:
+		var t: float = float(i) * inv_rate
+		var bell: float = (sin(TAU * 780.0 * t) * 0.45 + sin(TAU * 1560.0 * t) * 0.30 + sin(TAU * 2340.0 * t) * 0.15) * e1
+		var punch: float = sin(TAU * 190.0 * t) * e2
+		out[i] = clampf((bell + punch) * 0.68, -0.94, 0.94)
+		e1 *= d1
+		e2 *= d2
+	return out
+
+
+func _gen_tape_slap() -> PackedFloat32Array:
+	# Lakban ditempel cepat "SRAAAK-PLAK!"
+	var n: int = int(0.14 * float(MIX_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6010
+	var env_n: float = 0.80
+	var dec_n: float = exp(-34.0 * inv_rate)
+	var env_p: float = 0.72
+	var dec_p: float = exp(-55.0 * inv_rate)
+	for i: int in n:
+		var t: float = float(i) * inv_rate
+		var rip: float = rng.randf_range(-1.0, 1.0) * env_n
+		var slap: float = sin(TAU * (420.0 - 220.0 * minf(1.0, t * 14.0)) * t) * env_p
+		out[i] = clampf((rip * 0.58 + slap * 0.55), -0.92, 0.92)
+		env_n *= dec_n
+		env_p *= dec_p
+	return out
+
+
+func _gen_water_plug() -> PackedFloat32Array:
+	# Sumbat ban karet ke kebocoran kapal "BLOOP-PLOP!"
+	var n: int = int(0.18 * float(MIX_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var inv_rate: float = 1.0 / float(MIX_RATE)
+	var phase: float = 0.0
+	var env: float = 0.90
+	var dec: float = exp(-19.0 * inv_rate)
+	for i: int in n:
+		var t: float = float(i) * inv_rate
+		var u: float = minf(1.0, t / 0.14)
+		var freq: float = 210.0 + 390.0 * u * u
+		phase += TAU * freq * inv_rate
+		out[i] = clampf(sin(phase) * env * 0.75, -0.92, 0.92)
+		env *= dec
 	return out

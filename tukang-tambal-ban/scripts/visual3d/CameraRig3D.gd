@@ -31,6 +31,13 @@ var _last_shake_vec: Vector3 = Vector3(INF, INF, INF)
 func _ready() -> void:
 	_make_camera()
 	_apply_aim_if_dirty()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+	set_process(false)
+
+
+func _on_viewport_size_changed() -> void:
+	_apply_aim_if_dirty()
 
 
 func _make_camera() -> void:
@@ -56,6 +63,8 @@ func add_trauma(amount: float) -> void:
 	if GameManager != null and GameManager.is_reduced_motion():
 		return
 	_trauma = clampf(_trauma + amount, 0.0, 1.0)
+	if _trauma > 0.0:
+		set_process(true)
 
 
 func trigger_micro_shake(intensity: float = 0.55) -> void:
@@ -80,6 +89,8 @@ func _process(delta: float) -> void:
 			shake_vec = Vector3.ZERO
 
 	_apply_aim_if_dirty(shake_vec)
+	if _trauma <= 0.0:
+		set_process(false)
 
 
 func _apply_aim_if_dirty(shake_vec: Vector3 = Vector3.ZERO) -> void:

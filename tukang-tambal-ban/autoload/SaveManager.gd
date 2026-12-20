@@ -75,9 +75,53 @@ var state: Dictionary = {}
 var has_corrupt_load_error: bool = false
 var last_error_message: String = ""
 
+var _valid_by_cat: Dictionary = {}
+var _all_valid_cosmetics_set: Dictionary = {}
+var _known_valid_mtime: Dictionary = {}
+var _deferred_save_pending: bool = false
+var _deferred_save_timer: float = 0.0
+
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	set_process(false)
+	_init_cosmetic_lookup()
 	load_or_init()
+
+
+func request_save(delay_sec: float = 0.35) -> void:
+	if has_corrupt_load_error:
+		return
+	_deferred_save_pending = true
+	_deferred_save_timer = delay_sec
+	set_process(true)
+
+
+func _process(delta: float) -> void:
+	if not _deferred_save_pending:
+		set_process(false)
+		return
+	_deferred_save_timer -= delta
+	if _deferred_save_timer <= 0.0:
+		_deferred_save_pending = false
+		set_process(false)
+		save_now()
+
+
+func _init_cosmetic_lookup() -> void:
+	if not _all_valid_cosmetics_set.is_empty():
+		return
+	_valid_by_cat = {
+		"tent": VALID_TENTS,
+		"sign": VALID_SIGNS,
+		"outfit": VALID_OUTFITS,
+		"pet": VALID_PETS,
+		"decor": VALID_DECORS,
+		"lamp": VALID_LAMPS,
+	}
+	for cat_key: String in COSMETIC_DEFAULTS.keys():
+		for vid: String in (_valid_by_cat[cat_key] as Array):
+			_all_valid_cosmetics_set[vid] = true
 
 
 static func create_default_state() -> Dictionary:
@@ -175,6 +219,8 @@ func reset_to_new_game() -> bool:
 
 
 func save_now() -> bool:
+	_deferred_save_pending = false
+	set_process(false)
 	if has_corrupt_load_error:
 		return false
 	if state.is_empty():
@@ -195,7 +241,7 @@ func save_atomic_to(target_path: String, data: Dictionary) -> bool:
 		push_error("SaveManager: %s" % last_error_message)
 		return false
 
-	var json_text: String = JSON.stringify(sanitized, "\t")
+	var json_text: String = JSON.stringify(sanitized)
 	if json_text.is_empty() or json_text.contains("NaN") or json_text.contains("inf"):
 		last_error_message = "Serialisasi JSON gagal atau mengandung nilai tak hingga."
 		push_error("SaveManager: %s" % last_error_message)
@@ -209,12 +255,16 @@ func save_atomic_to(target_path: String, data: Dictionary) -> bool:
 		return false
 
 	f_tmp.store_string(json_text)
-	f_tmp.flush()
 	f_tmp.close()
 
-	# Langkah 2: Baca balik dan validasi file sementara sebelum dipercaya.
-	var verified: Dictionary = _read_and_validate_file(tmp_path)
-	if verified.is_empty():
+	# Langkah 2: Baca balik dan validasi file sementara sebelum dipercaya (cek integritas dekripsi + JSON).
+	var f_ver: FileAccess = FileAccess.open_encrypted_with_pass(tmp_path, FileAccess.READ, ENCRYPTION_KEY)
+	var ver_ok: bool = false
+	if f_ver != null:
+		var ver_txt: String = f_ver.get_as_text()
+		f_ver.close()
+		ver_ok = (ver_txt == json_text)
+	if not ver_ok:
 		_remove_file_if_exists(tmp_path)
 		last_error_message = "Verifikasi baca balik file simpanan sementara gagal."
 		push_error("SaveManager: %s" % last_error_message)
@@ -223,8 +273,12 @@ func save_atomic_to(target_path: String, data: Dictionary) -> bool:
 	# Langkah 3: Pindahkan file utama lama yang valid ke .bak.
 	var bak_path: String = target_path + ".bak"
 	if FileAccess.file_exists(target_path):
-		var primary_check: Dictionary = _read_and_validate_file(target_path)
-		if not primary_check.is_empty():
+		var cur_mtime: int = int(FileAccess.get_modified_time(target_path))
+		var primary_valid: bool = (_known_valid_mtime.has(target_path) and int(_known_valid_mtime[target_path]) == cur_mtime)
+		if not primary_valid:
+			var primary_check: Dictionary = _read_and_validate_file(target_path)
+			primary_valid = not primary_check.is_empty()
+		if primary_valid:
 			_remove_file_if_exists(bak_path)
 			var bak_err: Error = _rename_path(target_path, bak_path)
 			if bak_err != OK:
@@ -239,6 +293,7 @@ func save_atomic_to(target_path: String, data: Dictionary) -> bool:
 		push_error("SaveManager: %s" % last_error_message)
 		return false
 
+	_known_valid_mtime[target_path] = int(FileAccess.get_modified_time(target_path))
 	return true
 
 
@@ -315,30 +370,24 @@ func _sanitize_and_migrate(raw: Dictionary) -> Dictionary:
 		if lvl_raw is int or lvl_raw is float:
 			out_upgrades[upg_id] = clampi(int(lvl_raw), 1, 10)
 
-	var valid_by_cat: Dictionary = {
-		"tent": VALID_TENTS,
-		"sign": VALID_SIGNS,
-		"outfit": VALID_OUTFITS,
-		"pet": VALID_PETS,
-		"decor": VALID_DECORS,
-		"lamp": VALID_LAMPS,
-	}
-	var all_valid_cosmetics: Array[String] = []
+	_init_cosmetic_lookup()
 	var unlocked: Array[String] = []
+	var unlocked_set: Dictionary = {}
 	for cat_key: String in COSMETIC_DEFAULTS.keys():
 		var def_id: String = str(COSMETIC_DEFAULTS[cat_key])
 		unlocked.append(def_id)
-		for vid: String in (valid_by_cat[cat_key] as Array):
-			all_valid_cosmetics.append(vid)
+		unlocked_set[def_id] = true
 
 	var raw_unlocked: Variant = raw.get("unlocked_cosmetics", [])
 	if raw_unlocked is Array:
 		for item: Variant in (raw_unlocked as Array):
 			var s_item: String = str(item)
-			if (s_item in all_valid_cosmetics) and not (s_item in unlocked):
+			if _all_valid_cosmetics_set.has(s_item) and not unlocked_set.has(s_item):
 				unlocked.append(s_item)
-	if bool(out["has_sultan_pack"]) and not ("tent_sultan" in unlocked):
+				unlocked_set[s_item] = true
+	if bool(out["has_sultan_pack"]) and not unlocked_set.has("tent_sultan"):
 		unlocked.append("tent_sultan")
+		unlocked_set["tent_sultan"] = true
 	out["unlocked_cosmetics"] = unlocked
 
 	var out_equipped: Dictionary = out["equipped_cosmetics"] as Dictionary
@@ -348,8 +397,8 @@ func _sanitize_and_migrate(raw: Dictionary) -> Dictionary:
 		for cat_key: String in COSMETIC_DEFAULTS.keys():
 			var def_id: String = str(COSMETIC_DEFAULTS[cat_key])
 			var chosen_id: String = str(eq_dict.get(cat_key, def_id))
-			var valid_list: Array = valid_by_cat[cat_key] as Array
-			if chosen_id in valid_list and chosen_id in unlocked:
+			var valid_list: Array = _valid_by_cat[cat_key] as Array
+			if unlocked_set.has(chosen_id) and (chosen_id in valid_list):
 				out_equipped[cat_key] = chosen_id
 
 	var out_settings: Dictionary = out["settings"] as Dictionary

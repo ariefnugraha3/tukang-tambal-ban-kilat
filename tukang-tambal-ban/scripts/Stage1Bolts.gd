@@ -83,8 +83,9 @@ func setup(bolt_count: int) -> void:
 		workbench_3d.setup_stage1(_total_bolts)
 
 	visible = true
-	set_process(true)
+	set_process(false)
 	_layout_bolts()
+	call_deferred("_layout_bolts")
 
 
 func deactivate() -> void:
@@ -120,17 +121,21 @@ func _layout_bolts() -> void:
 		var pos: Vector2 = _bolt_screen_pos(i)
 		var px: float = clampf(pos.x - btn.size.x * 0.5, 0.0, maxf(0.0, size.x - btn.size.x))
 		var py: float = clampf(pos.y - btn.size.y * 0.5, 0.0, maxf(0.0, size.y - btn.size.y))
-		btn.position = Vector2(px, py)
+		var target := Vector2(px, py)
+		if not btn.position.is_equal_approx(target):
+			btn.position = target
 
 
 func _process(delta: float) -> void:
 	if not visible:
+		set_process(false)
 		return
-	_anim_time += delta
-	_layout_bolts()
-
 	if _lock_timer > 0.0:
 		_lock_timer = maxf(0.0, _lock_timer - delta)
+		if _lock_timer <= 0.0:
+			set_process(false)
+	else:
+		set_process(false)
 
 
 func _on_bolt_pressed(index: int) -> void:
@@ -141,6 +146,7 @@ func _on_bolt_pressed(index: int) -> void:
 
 	if index != _next_bolt_idx:
 		_lock_timer = LOCK_PENALTY_SEC
+		set_process(true)
 		if workbench_3d != null:
 			workbench_3d.trigger_stage1_error()
 		if AudioManager != null:

@@ -65,7 +65,7 @@ func _ensure_styleboxes() -> void:
 
 func update_state(v_id: String, _v_name: String, ratio: float, active_slot: bool, time_sec: float) -> void:
 	var clamped: float = clampf(ratio, 0.0, 1.0)
-	var ratio_q: int = int(round(clamped * 200.0))
+	var ratio_q: int = int(round(clamped * 82.0))
 	var critical: bool = clamped <= 0.28
 	var changed: bool = (
 		vehicle_id != v_id

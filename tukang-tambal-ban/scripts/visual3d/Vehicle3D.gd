@@ -33,12 +33,45 @@ var _body_pivot: Node3D = null
 var _body_mesh: MeshInstance3D = null
 var _glass_mesh: MeshInstance3D = null
 var _shadow_mesh: MeshInstance3D = null
-var _wheel_nodes: Array[Node3D] = []
+var _wheels_mm_inst: MultiMeshInstance3D = null
+var _wheels_mm: MultiMesh = null
+var _wheel_positions: Array[Vector3] = []
+var _wheel_spin_rad: float = 0.0
+var _wheel_radius: float = 0.175
+var _body_bob_active: bool = false
+var _idle_bob_t: float = 0.0
 var _label_anchor: Node3D = null
 
 var _move_tween: Tween = null
 var _bounce_tween: Tween = null
 var _prev_world_pos: Vector3 = Vector3.ZERO
+
+
+static func prewarm_vehicle_type(vid: String) -> void:
+	_build_body_mesh(vid)
+	_build_glass_mesh(vid)
+	var wheel_r: float = float(WHEEL_RADIUS_BY_TYPE.get(vid, 0.16))
+	var thick: float = _wheel_thickness_for_type(vid)
+	_build_wheel_mesh(vid, wheel_r, thick)
+	var shadow_r: float = 0.74
+	match vid:
+		"V01", "V02", "V03":
+			shadow_r = 0.48
+		"V06":
+			shadow_r = 0.88
+	MeshFactory.get_shadow_disc(24, shadow_r, 0.42)
+
+
+static func _wheel_thickness_for_type(vid: String) -> float:
+	match vid:
+		"V01":
+			return 0.045
+		"V02", "V03":
+			return 0.092
+		"V06":
+			return 0.12
+		_:
+			return 0.10
 
 
 func _ready() -> void:
@@ -71,6 +104,14 @@ func _ensure_structure() -> void:
 	_glass_mesh.material_override = Palette.mat_unshaded_alpha()
 	_body_pivot.add_child(_glass_mesh)
 
+	_wheels_mm = MultiMesh.new()
+	_wheels_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_wheels_mm_inst = MultiMeshInstance3D.new()
+	_wheels_mm_inst.name = "WheelsMultiMesh"
+	_wheels_mm_inst.multimesh = _wheels_mm
+	_wheels_mm_inst.material_override = Palette.mat_matte()
+	_body_pivot.add_child(_wheels_mm_inst)
+
 	_label_anchor = Node3D.new()
 	_label_anchor.name = "LabelAnchor"
 	_label_anchor.position = Vector3(0.0, 1.0, 0.0)
@@ -86,6 +127,10 @@ func activate_from_pool(cfg: Dictionary, spawn_pos: Vector3, facing_dir: Vector3
 
 	config = cfg
 	vehicle_id = str(cfg["id"])
+	_wheel_radius = float(WHEEL_RADIUS_BY_TYPE.get(vehicle_id, 0.16))
+	_wheel_spin_rad = 0.0
+	_idle_bob_t = 0.0
+	_body_bob_active = false
 	patience_max = float(cfg["base_patience"])
 	patience_remaining = patience_max
 	is_active_in_queue = true
@@ -168,19 +213,19 @@ func get_patience_ratio() -> float:
 func _process(delta: float) -> void:
 	if not visible:
 		return
-	var moved_dist: float = position.distance_to(_prev_world_pos)
-	_prev_world_pos = position
-	var r: float = float(WHEEL_RADIUS_BY_TYPE.get(vehicle_id, 0.16))
-	if moved_dist > 0.0005 and r > 0.01:
-		var angle_step: float = moved_dist / r
-		for w: Node3D in _wheel_nodes:
-			w.rotate_x(angle_step)
+	var moved_sq: float = position.distance_squared_to(_prev_world_pos)
+	if moved_sq > 0.00000025 and _wheel_radius > 0.01:
+		var moved_dist: float = sqrt(moved_sq)
+		_prev_world_pos = position
+		_wheel_spin_rad = wrapf(_wheel_spin_rad + moved_dist / _wheel_radius, 0.0, TAU)
+		_sync_wheel_transforms()
 	elif is_active_in_queue and not is_departing and slot_index == 0 and not (GameManager != null and GameManager.is_reduced_motion()):
-		var idle_t: float = float(Time.get_ticks_msec()) * 0.018
-		_body_pivot.position.y = sin(idle_t) * 0.007
-	else:
+		_idle_bob_t += delta * 18.0
+		_body_pivot.position.y = sin(_idle_bob_t) * 0.007
+		_body_bob_active = true
+	elif _body_bob_active:
 		_body_pivot.position.y = 0.0
-	var _unused: float = delta
+		_body_bob_active = false
 
 
 func _apply_vehicle_meshes(vid: String) -> void:
@@ -219,50 +264,43 @@ func _apply_vehicle_meshes(vid: String) -> void:
 func _rebuild_wheels_for_type(vid: String) -> void:
 	var positions: Array[Vector3] = []
 	var wheel_r: float = float(WHEEL_RADIUS_BY_TYPE.get(vid, 0.16))
-	var thick: float = 0.09
+	var thick: float = _wheel_thickness_for_type(vid)
 	match vid:
 		"V01":
-			thick = 0.045
 			positions = [Vector3(0.0, wheel_r, 0.33), Vector3(0.0, wheel_r, -0.33)]
 		"V02", "V03":
-			thick = 0.092
 			positions = [Vector3(0.0, wheel_r, 0.39), Vector3(0.0, wheel_r, -0.35)]
 		"V04", "V07":
-			thick = 0.10
 			positions = [
 				Vector3(-0.31, wheel_r, 0.39), Vector3(0.31, wheel_r, 0.39),
 				Vector3(-0.31, wheel_r, -0.39), Vector3(0.31, wheel_r, -0.39),
 			]
 		"V05":
-			thick = 0.10
 			positions = [
 				Vector3(-0.31, wheel_r, 0.41), Vector3(0.31, wheel_r, 0.41),
 				Vector3(-0.31, wheel_r, -0.41), Vector3(0.31, wheel_r, -0.41),
 			]
 		"V06":
-			thick = 0.12
 			positions = [
 				Vector3(-0.35, wheel_r, 0.50), Vector3(0.35, wheel_r, 0.50),
 				Vector3(-0.35, wheel_r, -0.46), Vector3(0.35, wheel_r, -0.46),
 			]
 
+	_wheel_positions = positions
+	_wheel_spin_rad = 0.0
 	var wheel_mesh: ArrayMesh = _build_wheel_mesh(vid, wheel_r, thick)
-	while _wheel_nodes.size() < positions.size():
-		var w_inst := MeshInstance3D.new()
-		w_inst.name = "Wheel_%d" % _wheel_nodes.size()
-		w_inst.material_override = Palette.mat_matte()
-		_body_pivot.add_child(w_inst)
-		_wheel_nodes.append(w_inst)
+	_wheels_mm.mesh = wheel_mesh
+	if _wheels_mm.instance_count != positions.size():
+		_wheels_mm.instance_count = positions.size()
+	_sync_wheel_transforms()
 
-	for i: int in _wheel_nodes.size():
-		var wn: MeshInstance3D = _wheel_nodes[i] as MeshInstance3D
-		if i < positions.size():
-			wn.visible = true
-			wn.position = positions[i]
-			wn.rotation = Vector3.ZERO
-			wn.mesh = wheel_mesh
-		else:
-			wn.visible = false
+
+func _sync_wheel_transforms() -> void:
+	if _wheels_mm == null:
+		return
+	var rot_basis := Basis(Vector3.RIGHT, _wheel_spin_rad)
+	for i: int in _wheel_positions.size():
+		_wheels_mm.set_instance_transform(i, Transform3D(rot_basis, _wheel_positions[i]))
 
 
 static func _build_wheel_mesh(vid: String, radius: float, thick: float) -> ArrayMesh:

@@ -102,6 +102,74 @@ const VEHICLES_CONFIG: Array[Dictionary] = [
 	},
 ]
 
+const SPECIAL_VEHICLES_CONFIG: Array[Dictionary] = [
+	{
+		"id": "V08",
+		"name": "Kereta Api Nyasar",
+		"minigame": "train_bolts",
+		"spawn_zone": "sidewalk_rail",
+		"base_patience": 14.0,
+		"base_pay": 45000,
+		"callout": "KERETA NYASAR!",
+		"subtitle": "Ketok 5 paku rel yang loncat!",
+		"sfx_arrive": "train_horn",
+		"sfx_depart": "train_horn",
+		"accent_hex": "D95B43",
+	},
+	{
+		"id": "V09",
+		"name": "Helikopter Bos",
+		"minigame": "heli_rotor",
+		"spawn_zone": "sky_hover",
+		"base_patience": 13.5,
+		"base_pay": 55000,
+		"callout": "HELI KENDOR!",
+		"subtitle": "Kunci 3 baut kipas di zona emas!",
+		"sfx_arrive": "heli_thump",
+		"sfx_depart": "heli_thump",
+		"accent_hex": "E8A444",
+	},
+	{
+		"id": "V10",
+		"name": "Drone Paket COD",
+		"minigame": "drone_tape",
+		"spawn_zone": "door_hover",
+		"base_patience": 13.0,
+		"base_pay": 38000,
+		"callout": "DRONE COD!",
+		"subtitle": "Tempel 5 lakban di titik retak!",
+		"sfx_arrive": "drone_buzz",
+		"sfx_depart": "drone_buzz",
+		"accent_hex": "5C9A72",
+	},
+	{
+		"id": "V11",
+		"name": "Pesawat Nyangkut",
+		"minigame": "plane_launch",
+		"spawn_zone": "roof_crash",
+		"base_patience": 14.0,
+		"base_pay": 60000,
+		"callout": "NYANGKUT ATAP!",
+		"subtitle": "Pompa & engkol, lalu terbang!",
+		"sfx_arrive": "plane_zoom",
+		"sfx_depart": "plane_zoom",
+		"accent_hex": "E07A5F",
+	},
+	{
+		"id": "V12",
+		"name": "Kapal Laut Nyasar",
+		"minigame": "ship_leaks",
+		"spawn_zone": "river_back",
+		"base_patience": 15.0,
+		"base_pay": 65000,
+		"callout": "KAPAL BOCOR!",
+		"subtitle": "Sumbat 5 bocor pakai ban dalam!",
+		"sfx_arrive": "ship_horn",
+		"sfx_depart": "ship_horn",
+		"accent_hex": "3B9AD9",
+	},
+]
+
 const UPGRADES_CONFIG: Dictionary = {
 	"wrench_level": {
 		"id": "wrench_level",
@@ -497,7 +565,7 @@ func set_setting(key: String, value: Variant) -> void:
 	_sync_audio_and_haptics()
 	if key == "quality_preset":
 		apply_runtime_graphics_quality()
-	SaveManager.save_now()
+	SaveManager.request_save()
 	settings_changed.emit()
 
 
@@ -600,7 +668,33 @@ func get_vehicle_config(vehicle_id: String) -> Dictionary:
 	for cfg: Dictionary in VEHICLES_CONFIG:
 		if str(cfg["id"]) == vehicle_id:
 			return cfg
+	for scfg: Dictionary in SPECIAL_VEHICLES_CONFIG:
+		if str(scfg["id"]) == vehicle_id:
+			return scfg
 	return VEHICLES_CONFIG[0]
+
+
+func get_special_vehicle_config(vehicle_id: String) -> Dictionary:
+	for scfg: Dictionary in SPECIAL_VEHICLES_CONFIG:
+		if str(scfg["id"]) == vehicle_id:
+			return scfg
+	return {}
+
+
+func get_all_special_vehicles() -> Array[Dictionary]:
+	return SPECIAL_VEHICLES_CONFIG
+
+
+func record_special_completed(special_cfg: Dictionary, perfect_bonus: bool) -> int:
+	var base_pay: float = float(special_cfg.get("base_pay", 40000)) * get_tariff_multiplier()
+	var pay_int: int = int(round(base_pay))
+	var tip: int = int(round(base_pay * 0.25)) if perfect_bonus else 0
+	tip += get_cosmetic_tip_bonus()
+	var total: int = pay_int + tip
+	shift_earned_money += total
+	shift_vehicles_served += 1
+	add_money(total)
+	return total
 
 
 func get_available_vehicles_for_day(day_number: int) -> Array[Dictionary]:
@@ -708,7 +802,7 @@ func buy_upgrade(upgrade_id: String) -> bool:
 	upgrades[upgrade_id] = new_lvl
 	st["upgrades"] = upgrades
 	add_money(-cost)
-	SaveManager.save_now()
+	SaveManager.request_save()
 	upgrade_purchased.emit(upgrade_id, new_lvl)
 	return true
 
@@ -737,7 +831,7 @@ func buy_or_equip_cosmetic(category: String, item_id: String) -> bool:
 	var eq: Dictionary = st.get("equipped_cosmetics", {}) as Dictionary
 	eq[category] = item_id
 	st["equipped_cosmetics"] = eq
-	SaveManager.save_now()
+	SaveManager.request_save()
 	cosmetic_changed.emit(category, item_id)
 	return true
 

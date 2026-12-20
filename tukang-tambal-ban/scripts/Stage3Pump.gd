@@ -80,6 +80,7 @@ func setup(vehicle_id: String, start_perfect_bonus: bool) -> void:
 	visible = true
 	set_process(true)
 	_layout_pump_hit_area()
+	call_deferred("_layout_pump_hit_area")
 
 
 func deactivate() -> void:
@@ -130,10 +131,14 @@ func _layout_pump_hit_area() -> void:
 	var p: Vector2 = _pump_screen_pos()
 	var w: float = minf(190.0, maxf(64.0, size.x * 0.42))
 	var h: float = minf(240.0, maxf(64.0, size.y * 0.62))
-	_pump_hit_btn.size = Vector2(w, h)
+	var target_sz := Vector2(w, h)
+	if not _pump_hit_btn.size.is_equal_approx(target_sz):
+		_pump_hit_btn.size = target_sz
 	var px: float = clampf(p.x - w * 0.5, 0.0, maxf(0.0, size.x - w))
 	var py: float = clampf(p.y - h * 0.5, 0.0, maxf(0.0, size.y - h))
-	_pump_hit_btn.position = Vector2(px, py)
+	var target_pos := Vector2(px, py)
+	if not _pump_hit_btn.position.is_equal_approx(target_pos):
+		_pump_hit_btn.position = target_pos
 
 
 func _on_pump_down() -> void:
@@ -186,7 +191,6 @@ func _on_pump_up() -> void:
 func _process(delta: float) -> void:
 	if not visible:
 		return
-	_layout_pump_hit_area()
 	var max_psi: float = GameManager.MAX_PUMP_PSI if GameManager != null else 50.0
 	if _penalty_timer > 0.0:
 		_penalty_timer = maxf(0.0, _penalty_timer - delta)

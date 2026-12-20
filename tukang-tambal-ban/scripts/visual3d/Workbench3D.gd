@@ -22,10 +22,13 @@ var camera: Camera3D = null
 var _stage1_group: Node3D = null
 var _stage2_group: Node3D = null
 var _stage3_group: Node3D = null
+var _active_stage: int = 0
 
 # --- Stage 1 (Buka Baut 3D) ---
 var _s1_wheel_pivot: Node3D = null
-var _s1_stud_nodes: Array[MeshInstance3D] = []
+var _s1_studs_mm_inst: MultiMeshInstance3D = null
+var _s1_studs_mm: MultiMesh = null
+var _s1_stud_local_pos: Array[Vector3] = []
 var _s1_nut_nodes: Array[MeshInstance3D] = []
 var _s1_ring_nodes: Array[MeshInstance3D] = []
 var _s1_wrench_pivot: Node3D = null
@@ -43,6 +46,7 @@ var _s1_error_shake: float = 0.0
 var _s1_nut_flying: Array[bool] = []
 var _s1_nut_fly_t: Array[float] = []
 var _s1_nut_start_pos: Array[Vector3] = []
+var _s1_any_nut_flying: bool = false
 
 # --- Stage 2 (Tambal Ban & Alat Pres 3D) ---
 var _s2_tire_root: Node3D = null
@@ -52,7 +56,8 @@ var _s2_press_carriage: Node3D = null
 var _s2_press_plunger: Node3D = null
 var _s2_press_wingnut: MeshInstance3D = null
 var _s2_patch_mesh: MeshInstance3D = null
-var _s2_bubbles: Array[MeshInstance3D] = []
+var _s2_bubbles_mm_inst: MultiMeshInstance3D = null
+var _s2_bubbles_mm: MultiMesh = null
 var _s2_cursor_norm: float = 0.5
 var _s2_green_half: float = 0.14
 var _s2_gold_half: float = 0.028
@@ -66,10 +71,14 @@ var _s3_rim_rigid_pivot: Node3D = null
 var _s3_valve_anchor: Node3D = null
 var _s3_pump_root: Node3D = null
 var _s3_pump_handle_pivot: Node3D = null
-var _s3_hose_segs: Array[MeshInstance3D] = []
+var _s3_hose_mm_inst: MultiMeshInstance3D = null
+var _s3_hose_mm: MultiMesh = null
+var _s3_last_hose_end: Vector3 = Vector3(INF, INF, INF)
+var _s3_hose_had_wave: bool = true
 var _s3_gauge_needle: Node3D = null
 var _s3_gauge_green_arc: MeshInstance3D = null
-var _s3_smoke_puffs: Array[MeshInstance3D] = []
+var _s3_smoke_mm_inst: MultiMeshInstance3D = null
+var _s3_smoke_mm: MultiMesh = null
 var _s3_psi_ratio: float = 0.0
 var _s3_ideal_ratio: float = 0.66
 var _s3_is_pumping: bool = false
@@ -190,18 +199,15 @@ func _build_stage1_rig() -> void:
 	tray_mi.material_override = Palette.mat_metal()
 	_stage1_group.add_child(tray_mi)
 
-	# Bayangan kontak halus di bawah roda & nampan baut pada meja kerja
-	var wheel_shadow := MeshInstance3D.new()
-	wheel_shadow.mesh = MeshFactory.get_shadow_disc(24, 0.48, 0.45)
-	wheel_shadow.material_override = Palette.mat_unshaded_alpha()
-	wheel_shadow.position = Vector3(-0.10, 0.016, 0.03)
-	_stage1_group.add_child(wheel_shadow)
-
-	var tray_shadow := MeshInstance3D.new()
-	tray_shadow.mesh = MeshFactory.get_shadow_disc(16, 0.22, 0.36)
-	tray_shadow.material_override = Palette.mat_unshaded_alpha()
-	tray_shadow.position = Vector3(0.42, 0.015, 0.15)
-	_stage1_group.add_child(tray_shadow)
+	# Bayangan kontak halus di bawah roda & nampan baut pada meja kerja (digabung 1 draw call)
+	var s1_shadows := MeshInstance3D.new()
+	s1_shadows.name = "Stage1StaticShadows"
+	s1_shadows.mesh = MeshFactory.get_or_build("wb_s1_shadows_batched", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_shadow_disc(Transform3D(Basis.IDENTITY, Vector3(-0.10, 0.016, 0.03)), 20, 0.48, 0.45)
+		b.add_shadow_disc(Transform3D(Basis.IDENTITY, Vector3(0.42, 0.015, 0.15)), 16, 0.22, 0.36)
+	)
+	s1_shadows.material_override = Palette.mat_unshaded_alpha()
+	_stage1_group.add_child(s1_shadows)
 
 	# Pivot Roda 3D (sedikit miring menghadap kamera agar kedalaman 3D velg & ban sangat jelas)
 	_s1_wheel_pivot = Node3D.new()
@@ -266,17 +272,25 @@ func _build_stage1_rig() -> void:
 		b.add_torus(Transform3D.IDENTITY, 0.038, 0.050, Palette.ACCENT_GOLD)
 	)
 
+	_s1_stud_local_pos.resize(MAX_BOLTS)
 	_s1_nut_flying.resize(MAX_BOLTS)
 	_s1_nut_fly_t.resize(MAX_BOLTS)
 	_s1_nut_start_pos.resize(MAX_BOLTS)
 
+	# 1 MultiMeshInstance3D untuk seluruh drat baut baja (menghemat hingga 5 draw call!)
+	_s1_studs_mm = MultiMesh.new()
+	_s1_studs_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_s1_studs_mm.mesh = stud_mesh
+	_s1_studs_mm.instance_count = MAX_BOLTS
+	_s1_studs_mm.visible_instance_count = 0
+	_s1_studs_mm_inst = MultiMeshInstance3D.new()
+	_s1_studs_mm_inst.name = "StudsMultiMesh3D"
+	_s1_studs_mm_inst.multimesh = _s1_studs_mm
+	_s1_studs_mm_inst.material_override = Palette.mat_metal()
+	_s1_wheel_pivot.add_child(_s1_studs_mm_inst)
+
 	for i: int in MAX_BOLTS:
-		var stud_mi := MeshInstance3D.new()
-		stud_mi.name = "Stud3D_%d" % i
-		stud_mi.mesh = stud_mesh
-		stud_mi.material_override = Palette.mat_metal()
-		_s1_wheel_pivot.add_child(stud_mi)
-		_s1_stud_nodes.append(stud_mi)
+		_s1_stud_local_pos[i] = Vector3.ZERO
 
 		var ring_mi := MeshInstance3D.new()
 		ring_mi.name = "TargetRing3D_%d" % i
@@ -337,10 +351,11 @@ func setup_stage1(bolt_count: int) -> void:
 	_s1_wrench_lift = 0.0
 	_s1_wheel_jolt = 0.0
 	_s1_error_shake = 0.0
+	_s1_any_nut_flying = false
 
 	var orbit_r: float = 0.132
+	_s1_studs_mm.visible_instance_count = _s1_total_bolts
 	for i: int in MAX_BOLTS:
-		var stud: MeshInstance3D = _s1_stud_nodes[i]
 		var nut: MeshInstance3D = _s1_nut_nodes[i]
 		var ring: MeshInstance3D = _s1_ring_nodes[i]
 		_s1_nut_flying[i] = false
@@ -349,8 +364,8 @@ func setup_stage1(bolt_count: int) -> void:
 		if i < _s1_total_bolts:
 			var ang: float = -PI * 0.5 + TAU * float(i) / float(_s1_total_bolts)
 			var local_p := Vector3(cos(ang) * orbit_r, 0.036, sin(ang) * orbit_r)
-			stud.visible = true
-			stud.position = local_p
+			_s1_stud_local_pos[i] = local_p
+			_s1_studs_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, local_p))
 			nut.visible = true
 			nut.position = local_p + Vector3(0.0, 0.004, 0.0)
 			nut.rotation = Vector3.ZERO
@@ -358,13 +373,12 @@ func setup_stage1(bolt_count: int) -> void:
 			ring.position = local_p + Vector3(0.0, 0.006, 0.0)
 			_s1_nut_start_pos[i] = nut.position
 		else:
-			stud.visible = false
 			nut.visible = false
 			ring.visible = false
 
 	_refresh_stage1_nut_materials(false)
 	if _s1_total_bolts > 0:
-		_s1_wrench_target_pos = _s1_stud_nodes[0].position
+		_s1_wrench_target_pos = _s1_stud_local_pos[0]
 		_s1_wrench_pivot.position = _s1_wrench_target_pos
 		_s1_wrench_pivot.visible = true
 
@@ -373,16 +387,17 @@ func trigger_stage1_unscrew(idx: int, new_next_idx: int) -> void:
 	if idx >= 0 and idx < _s1_total_bolts:
 		_s1_nut_flying[idx] = true
 		_s1_nut_fly_t[idx] = 0.001
-		_s1_nut_start_pos[idx] = _s1_stud_nodes[idx].position + Vector3(0.0, 0.004, 0.0)
+		_s1_any_nut_flying = true
+		_s1_nut_start_pos[idx] = _s1_stud_local_pos[idx] + Vector3(0.0, 0.004, 0.0)
 		_s1_ring_nodes[idx].visible = false
-		_s1_wrench_pivot.position = _s1_stud_nodes[idx].position
+		_s1_wrench_pivot.position = _s1_stud_local_pos[idx]
 	_s1_next_idx = new_next_idx
 	_s1_wrench_spin_vel = 26.0
 	_s1_wrench_lift = 0.045
 	_s1_wheel_jolt = 1.0
 	_s1_error_shake = 0.0
 	if _s1_next_idx < _s1_total_bolts:
-		_s1_wrench_target_pos = _s1_stud_nodes[_s1_next_idx].position
+		_s1_wrench_target_pos = _s1_stud_local_pos[_s1_next_idx]
 	else:
 		_s1_wrench_pivot.visible = false
 	_refresh_stage1_nut_materials(false)
@@ -410,9 +425,9 @@ func _refresh_stage1_nut_materials(is_error: bool) -> void:
 
 
 func get_stage1_bolt_screen_pos(idx: int) -> Vector2:
-	if camera == null or idx < 0 or idx >= _s1_stud_nodes.size():
+	if camera == null or _s1_wheel_pivot == null or idx < 0 or idx >= _s1_stud_local_pos.size():
 		return Vector2.ZERO
-	return camera.unproject_position(_s1_stud_nodes[idx].global_position + Vector3(0.0, 0.02, 0.0))
+	return camera.unproject_position(_s1_wheel_pivot.to_global(_s1_stud_local_pos[idx] + Vector3(0.0, 0.02, 0.0)))
 
 
 # =============================================================================
@@ -492,17 +507,19 @@ func _build_stage2_rig() -> void:
 	_s2_gold_zone_mesh.position = Vector3(0.0, 0.162, 0.04)
 	_s2_tire_root.add_child(_s2_gold_zone_mesh)
 
-	# Gelembung Udara Bocor 3D yang naik dari lubang ban
+	# Gelembung Udara Bocor 3D yang naik dari lubang ban (1 MultiMesh = 1 draw call!)
 	var bubble_mesh: ArrayMesh = MeshFactory.get_or_build("wb_s2_bubble", func(b: MeshFactory.MeshBuilder) -> void:
 		b.add_sphere(Transform3D.IDENTITY, Vector3(0.018, 0.018, 0.018), Color(0.88, 0.96, 1.0, 0.65))
 	)
-	for b_i: int in BUBBLE_COUNT:
-		var bm := MeshInstance3D.new()
-		bm.name = "AirBubble3D_%d" % b_i
-		bm.mesh = bubble_mesh
-		bm.material_override = Palette.mat_unshaded_alpha()
-		_s2_tire_root.add_child(bm)
-		_s2_bubbles.append(bm)
+	_s2_bubbles_mm = MultiMesh.new()
+	_s2_bubbles_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_s2_bubbles_mm.mesh = bubble_mesh
+	_s2_bubbles_mm.instance_count = BUBBLE_COUNT
+	_s2_bubbles_mm_inst = MultiMeshInstance3D.new()
+	_s2_bubbles_mm_inst.name = "AirBubblesMultiMesh3D"
+	_s2_bubbles_mm_inst.multimesh = _s2_bubbles_mm
+	_s2_bubbles_mm_inst.material_override = Palette.mat_unshaded_alpha()
+	_s2_tire_root.add_child(_s2_bubbles_mm_inst)
 
 	# Kereta Geser Alat Pres Vulkanisir & Karet Tambal 3D
 	_s2_press_carriage = Node3D.new()
@@ -578,19 +595,16 @@ func _build_stage3_rig() -> void:
 	_stage3_group.name = "Stage3Group3D"
 	add_child(_stage3_group)
 
-	# 1. Roda Berdiri di Sisi Kiri Meja Kerja (x = -0.25) + bayangan kontak roda & manometer
-	var s3_wheel_shadow := MeshInstance3D.new()
-	s3_wheel_shadow.mesh = MeshFactory.get_shadow_disc(20, 0.28, 0.44)
-	s3_wheel_shadow.material_override = Palette.mat_unshaded_alpha()
-	s3_wheel_shadow.position = Vector3(-0.25, 0.015, 0.04)
-	s3_wheel_shadow.scale = Vector3(1.15, 1.0, 0.65)
-	_stage3_group.add_child(s3_wheel_shadow)
-
-	var s3_gauge_shadow := MeshInstance3D.new()
-	s3_gauge_shadow.mesh = MeshFactory.get_shadow_disc(16, 0.28, 0.40)
-	s3_gauge_shadow.material_override = Palette.mat_unshaded_alpha()
-	s3_gauge_shadow.position = Vector3(0.30, 0.015, 0.06)
-	_stage3_group.add_child(s3_gauge_shadow)
+	# 1. Roda Berdiri di Sisi Kiri Meja Kerja (x = -0.25) + bayangan kontak roda & manometer (digabung 1 draw call)
+	var s3_shadows := MeshInstance3D.new()
+	s3_shadows.name = "Stage3StaticShadows"
+	s3_shadows.mesh = MeshFactory.get_or_build("wb_s3_shadows_batched", func(b: MeshFactory.MeshBuilder) -> void:
+		var wheel_sh_xf := Transform3D(Basis.from_scale(Vector3(1.15, 1.0, 0.65)), Vector3(-0.25, 0.015, 0.04))
+		b.add_shadow_disc(wheel_sh_xf, 18, 0.28, 0.44)
+		b.add_shadow_disc(Transform3D(Basis.IDENTITY, Vector3(0.30, 0.015, 0.06)), 16, 0.28, 0.40)
+	)
+	s3_shadows.material_override = Palette.mat_unshaded_alpha()
+	_stage3_group.add_child(s3_shadows)
 
 	_s3_wheel_root = Node3D.new()
 	_s3_wheel_root.name = "StandingWheelRoot3D"
@@ -647,17 +661,19 @@ func _build_stage3_rig() -> void:
 	_s3_valve_anchor.position = Vector3(0.135, -0.058, 0.05)
 	_s3_rim_rigid_pivot.add_child(_s3_valve_anchor)
 
-	# 2. Selang Kompresor Oranye 3D (10 segmen silinder sambung-menyambung yang berdenyut)
+	# 2. Selang Kompresor Oranye 3D (10 segmen silinder sambung-menyambung dalam 1 MultiMesh = 1 draw call!)
 	var hose_seg_mesh: ArrayMesh = MeshFactory.get_or_build("wb_s3_hose_seg", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO), 0.018, 0.018, 0.068, Palette.TERRACOTTA, 10)
+		b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO), 0.018, 0.018, 0.068, Palette.TERRACOTTA, 8)
 	)
-	for h_i: int in HOSE_SEGMENTS:
-		var hs := MeshInstance3D.new()
-		hs.name = "HoseSeg3D_%d" % h_i
-		hs.mesh = hose_seg_mesh
-		hs.material_override = Palette.mat_matte()
-		_stage3_group.add_child(hs)
-		_s3_hose_segs.append(hs)
+	_s3_hose_mm = MultiMesh.new()
+	_s3_hose_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_s3_hose_mm.mesh = hose_seg_mesh
+	_s3_hose_mm.instance_count = HOSE_SEGMENTS
+	_s3_hose_mm_inst = MultiMeshInstance3D.new()
+	_s3_hose_mm_inst.name = "HoseMultiMesh3D"
+	_s3_hose_mm_inst.multimesh = _s3_hose_mm
+	_s3_hose_mm_inst.material_override = Palette.mat_matte()
+	_stage3_group.add_child(_s3_hose_mm_inst)
 
 	# 3. Pompa Angin Berdiri 3D Interaktif + Manometer Analog 3D di Sisi Kanan (x = +0.32)
 	_s3_pump_root = Node3D.new()
@@ -754,18 +770,20 @@ func _build_stage3_rig() -> void:
 	needle_mi.material_override = Palette.mat_matte()
 	_s3_gauge_needle.add_child(needle_mi)
 
-	# Gumpalan Asap Ledakan 3D (saat ban meledak karena overpressure)
+	# Gumpalan Asap Ledakan 3D (1 MultiMesh = 1 draw call saat meledak, hidden saat aman)
 	var puff_mesh: ArrayMesh = MeshFactory.get_or_build("wb_s3_smoke_puff", func(b: MeshFactory.MeshBuilder) -> void:
 		b.add_sphere(Transform3D.IDENTITY, Vector3(0.065, 0.065, 0.065), Color(0.28, 0.24, 0.22, 0.78))
 	)
-	for sm_i: int in SMOKE_PUFF_COUNT:
-		var sm := MeshInstance3D.new()
-		sm.name = "SmokePuff3D_%d" % sm_i
-		sm.mesh = puff_mesh
-		sm.material_override = Palette.mat_unshaded_alpha()
-		sm.visible = false
-		_stage3_group.add_child(sm)
-		_s3_smoke_puffs.append(sm)
+	_s3_smoke_mm = MultiMesh.new()
+	_s3_smoke_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_s3_smoke_mm.mesh = puff_mesh
+	_s3_smoke_mm.instance_count = SMOKE_PUFF_COUNT
+	_s3_smoke_mm_inst = MultiMeshInstance3D.new()
+	_s3_smoke_mm_inst.name = "SmokePuffsMultiMesh3D"
+	_s3_smoke_mm_inst.multimesh = _s3_smoke_mm
+	_s3_smoke_mm_inst.material_override = Palette.mat_unshaded_alpha()
+	_s3_smoke_mm_inst.visible = false
+	_stage3_group.add_child(_s3_smoke_mm_inst)
 
 
 func setup_stage3(ideal_ratio: float) -> void:
@@ -777,14 +795,16 @@ func setup_stage3(ideal_ratio: float) -> void:
 	_s3_explode_t = 0.0
 	_s3_stroke_impulse = 0.0
 	_s3_hose_wave_energy = 0.0
+	_s3_last_hose_end = Vector3(INF, INF, INF)
+	_s3_hose_had_wave = true
 
 	# Posisikan penanda hijau 3D pada sudut ideal manometer (pusat dial y = 0.20)
 	var ideal_ang: float = PI * 1.25 - _s3_ideal_ratio * PI * 1.5
 	_s3_gauge_green_arc.position = Vector3(cos(ideal_ang) * 0.088, 0.20 + sin(ideal_ang) * 0.088, 0.037)
 	_s3_gauge_green_arc.rotation = Vector3(0.0, 0.0, ideal_ang)
 
-	for sm: MeshInstance3D in _s3_smoke_puffs:
-		sm.visible = false
+	if _s3_smoke_mm_inst != null:
+		_s3_smoke_mm_inst.visible = false
 
 
 func trigger_stage3_pump_stroke() -> void:
@@ -807,19 +827,21 @@ func update_stage3_state(psi_ratio: float, is_pumping: bool, is_exploded: bool) 
 
 
 func set_active_stage_3d(stage_idx: int) -> void:
+	_active_stage = stage_idx
 	if _stage1_group != null:
 		_stage1_group.visible = (stage_idx == 1)
 	if _stage2_group != null:
 		_stage2_group.visible = (stage_idx == 2)
 	if _stage3_group != null:
 		_stage3_group.visible = (stage_idx == 3)
+	set_process(stage_idx >= 1 and stage_idx <= 3)
 
 
 func _process(delta: float) -> void:
 	_anim_t += delta
 
 	# --- PROSES ANIMASI 3D TAHAP 1 (BUKA BAUT & KUNCI RODA PALANG) ---
-	if _stage1_group != null and _stage1_group.visible:
+	if _active_stage == 1 and _stage1_group != null and _stage1_group.visible:
 		if _s1_wheel_jolt > 0.0:
 			_s1_wheel_jolt = maxf(0.0, _s1_wheel_jolt - delta * 4.5)
 		if _s1_error_shake > 0.0:
@@ -845,29 +867,33 @@ func _process(delta: float) -> void:
 			_s1_wrench_mesh.rotation.z = 0.0
 
 		# Animasi cincin target & mur segi enam 3D yang berputar terbang ke nampan logam
-		var tray_local_base: Vector3 = _s1_wheel_pivot.to_local(_stage1_group.to_global(Vector3(0.42, 0.042, 0.08)))
+		var tray_local_base := Vector3.ZERO
+		if _s1_any_nut_flying:
+			tray_local_base = _s1_wheel_pivot.to_local(_stage1_group.to_global(Vector3(0.42, 0.042, 0.08)))
+		var still_flying: bool = false
+		var s_pulse: float = 1.0 + sin(_anim_t * 7.0) * 0.10
 		for i: int in _s1_total_bolts:
 			if _s1_ring_nodes[i].visible:
 				_s1_ring_nodes[i].rotate_y(-delta * 3.0)
-				var s_pulse: float = 1.0 + sin(_anim_t * 7.0) * 0.10
 				_s1_ring_nodes[i].scale = Vector3(s_pulse, 1.0, s_pulse)
 
 			if _s1_nut_flying[i] and _s1_nut_fly_t[i] < 1.0:
 				_s1_nut_fly_t[i] = minf(1.0, _s1_nut_fly_t[i] + delta * 2.8)
 				var ft: float = _s1_nut_fly_t[i]
+				if ft < 1.0:
+					still_flying = true
 				var nut: MeshInstance3D = _s1_nut_nodes[i]
 				var slot_offset := Vector3(float(i % 2 - 0.5) * 0.08, 0.0, float(i / 2 - 1) * 0.08)
 				var dest: Vector3 = tray_local_base + slot_offset
-				# Fase 1 (0..0.3): mur berputar naik keluar dari ulir drat baut
-				# Fase 2 (0.3..1.0): mur melayang parabolik ke nampan baut
 				var p: Vector3 = _s1_nut_start_pos[i].lerp(dest, ft)
 				p.y += sin(ft * PI) * 0.24
 				nut.position = p
 				nut.rotate_y(-delta * 24.0)
 				nut.rotation.x = sin(ft * PI) * 0.8
+		_s1_any_nut_flying = still_flying
 
 	# --- PROSES ANIMASI 3D TAHAP 2 (TAMBAL BAN & ALAT PRES VULKANISIR) ---
-	elif _stage2_group != null and _stage2_group.visible:
+	elif _active_stage == 2 and _stage2_group != null and _stage2_group.visible:
 		var target_x: float = (_s2_cursor_norm - 0.5) * 0.88
 		_s2_press_carriage.position.x = target_x
 
@@ -876,21 +902,18 @@ func _process(delta: float) -> void:
 		_s2_press_plunger.position.y = _s2_press_down_amount
 		_s2_press_wingnut.rotate_y(delta * (14.0 if _s2_is_frozen else 2.2))
 
-		# Gelembung udara bocor 3D naik dari lubang paku
+		# Gelembung udara bocor 3D naik dari lubang paku (MultiMesh 1 draw call)
 		for b_i: int in BUBBLE_COUNT:
-			var bm: MeshInstance3D = _s2_bubbles[b_i]
 			var phase: float = fmod(_anim_t * 1.4 + float(b_i) / float(BUBBLE_COUNT), 1.0)
 			var angle: float = float(b_i) * 2.4 + _anim_t * 3.0
 			var wobble: float = phase * 0.045
-			bm.position = Vector3(cos(angle) * wobble, 0.17 + phase * 0.22, 0.04 + sin(angle) * wobble)
-			var b_scale: float = sin(phase * PI) * 1.25
-			bm.scale = Vector3.ONE * maxf(0.05, b_scale)
+			var pos := Vector3(cos(angle) * wobble, 0.17 + phase * 0.22, 0.04 + sin(angle) * wobble)
+			var b_scale: float = maxf(0.05, sin(phase * PI) * 1.25)
+			_s2_bubbles_mm.set_instance_transform(b_i, Transform3D(Basis.IDENTITY.scaled(Vector3(b_scale, b_scale, b_scale)), pos))
 
 	# --- PROSES ANIMASI 3D TAHAP 3 (POMPA ANGIN & BAN MENGEMBANG FISIK) ---
-	elif _stage3_group != null and _stage3_group.visible:
+	elif _active_stage == 3 and _stage3_group != null and _stage3_group.visible:
 		var inf_norm: float = 0.0 if _s3_is_exploded else clampf(_s3_psi_ratio / maxf(0.2, _s3_ideal_ratio), 0.0, 1.35)
-		# Saat kempes (inf_norm = 0): ban melebar di bawah (sx = 1.26, sy = 0.68, sz = 1.24)
-		# Saat ideal (inf_norm = 1): ban bulat kencang (sx = 1.0, sy = 1.0, sz = 1.0)
 		var sx: float = lerpf(1.26, 1.0, clampf(inf_norm, 0.0, 1.0))
 		var sy: float = lerpf(0.68, 1.0, clampf(inf_norm, 0.0, 1.0))
 		var sz: float = lerpf(1.24, 1.0, clampf(inf_norm, 0.0, 1.0))
@@ -907,10 +930,8 @@ func _process(delta: float) -> void:
 
 		_s3_tire_deform_pivot.scale = _s3_tire_deform_pivot.scale.lerp(Vector3(sx, sy, sz), clampf(delta * 14.0, 0.0, 1.0))
 		_s3_tire_deform_pivot.position = shake
-		# Velg logam tetap bulat kaku tetapi ikut terangkat naik saat ban mengembang!
 		_s3_rim_rigid_pivot.position = Vector3(shake.x, 0.25 * _s3_tire_deform_pivot.scale.y + shake.y, 0.0)
 
-		# Animasi gagang T pompa angin 3D (tertekan turun cepat saat diketuk/ditahan, lalu memantul naik!)
 		if _s3_stroke_impulse > 0.0:
 			_s3_stroke_impulse = maxf(0.0, _s3_stroke_impulse - delta * 5.2)
 		if _s3_hose_wave_energy > 0.0:
@@ -925,47 +946,51 @@ func _process(delta: float) -> void:
 				plunge_y = sin(_anim_t * 4.2) * 0.014
 			_s3_pump_handle_pivot.position.y = lerpf(_s3_pump_handle_pivot.position.y, 0.56 + plunge_y, clampf(delta * 24.0, 0.0, 1.0))
 
-		# Update posisi & orientasi 10 segmen Selang Angin Kompresor 3D agar menyambung mulus dari tabung pompa ke pentil ban
-		var hose_start := Vector3(0.24, 0.085, 0.08)
+		# Update posisi & orientasi 10 segmen Selang Angin Kompresor 3D (MultiMesh 1 draw call, dirty-checked)
 		var hose_end: Vector3 = _stage3_group.to_local(_s3_valve_anchor.global_position)
-		var hose_mid := Vector3((hose_start.x + hose_end.x) * 0.5, 0.025, 0.24)
 		var active_wave: float = 1.0 if _s3_is_pumping else _s3_hose_wave_energy
-		for h_i: int in HOSE_SEGMENTS:
-			var ht0: float = float(h_i) / float(HOSE_SEGMENTS)
-			var ht1: float = float(h_i + 1) / float(HOSE_SEGMENTS)
-			var p0: Vector3 = hose_start.lerp(hose_mid, ht0).lerp(hose_mid.lerp(hose_end, ht0), ht0)
-			var p1: Vector3 = hose_start.lerp(hose_mid, ht1).lerp(hose_mid.lerp(hose_end, ht1), ht1)
-			var seg_mi: MeshInstance3D = _s3_hose_segs[h_i]
-			var mid_p: Vector3 = (p0 + p1) * 0.5
-			if p0.distance_to(p1) > 0.001:
-				seg_mi.look_at_from_position(mid_p, p1, Vector3.UP)
-			else:
-				seg_mi.position = mid_p
-			if active_wave > 0.02:
-				var wave: float = sin(_anim_t * 24.0 - float(h_i) * 0.85)
-				var s_mul: float = 1.0 + maxf(0.0, wave) * 0.45 * active_wave
-				seg_mi.scale = Vector3(s_mul, s_mul, 1.15)
-			else:
-				seg_mi.scale = Vector3(1.0, 1.0, 1.15)
+		var has_wave: bool = active_wave > 0.02
+		if has_wave or _s3_hose_had_wave or hose_end.distance_squared_to(_s3_last_hose_end) > 0.000001:
+			_s3_last_hose_end = hose_end
+			_s3_hose_had_wave = has_wave
+			var hose_start := Vector3(0.24, 0.085, 0.08)
+			var hose_mid := Vector3((hose_start.x + hose_end.x) * 0.5, 0.025, 0.24)
+			var inv_segs: float = 1.0 / float(HOSE_SEGMENTS)
+			for h_i: int in HOSE_SEGMENTS:
+				var ht0: float = float(h_i) * inv_segs
+				var ht1: float = float(h_i + 1) * inv_segs
+				var p0: Vector3 = hose_start.lerp(hose_mid, ht0).lerp(hose_mid.lerp(hose_end, ht0), ht0)
+				var p1: Vector3 = hose_start.lerp(hose_mid, ht1).lerp(hose_mid.lerp(hose_end, ht1), ht1)
+				var mid_p: Vector3 = (p0 + p1) * 0.5
+				var dir: Vector3 = p1 - p0
+				var b_seg: Basis = Basis.IDENTITY
+				if dir.length_squared() > 0.000001:
+					b_seg = Basis.looking_at(dir, Vector3.UP)
+				if has_wave:
+					var wave: float = sin(_anim_t * 24.0 - float(h_i) * 0.85)
+					var s_mul: float = 1.0 + maxf(0.0, wave) * 0.45 * active_wave
+					b_seg = b_seg.scaled_local(Vector3(s_mul, s_mul, 1.15))
+				else:
+					b_seg = b_seg.scaled_local(Vector3(1.0, 1.0, 1.15))
+				_s3_hose_mm.set_instance_transform(h_i, Transform3D(b_seg, mid_p))
 
 		# Putar Jarum Manometer 3D sesuai tekanan PSI
 		var jitter_ang: float = (sin(_anim_t * 58.0) * 0.04) if _s3_is_pumping else 0.0
 		var needle_z: float = PI * 1.25 - _s3_psi_ratio * PI * 1.5 + jitter_ang
 		_s3_gauge_needle.rotation = Vector3(0.0, 0.0, needle_z)
 
-		# Efek Gumpalan Asap Ledakan 3D jika Overpressure
+		# Efek Gumpalan Asap Ledakan 3D jika Overpressure (MultiMesh 1 draw call)
 		if _s3_is_exploded:
+			if not _s3_smoke_mm_inst.visible:
+				_s3_smoke_mm_inst.visible = true
 			_s3_explode_t = minf(1.0, _s3_explode_t + delta * 1.2)
 			var center_p: Vector3 = _s3_wheel_root.position + Vector3(0.0, 0.18, 0.05)
+			var rad: float = 0.08 + _s3_explode_t * 0.34
+			var sc: float = maxf(0.1, sin(clampf(_s3_explode_t, 0.05, 0.95) * PI) * 1.5)
+			var puff_basis := Basis.IDENTITY.scaled(Vector3(sc, sc, sc))
 			for sm_i: int in SMOKE_PUFF_COUNT:
-				var sm: MeshInstance3D = _s3_smoke_puffs[sm_i]
-				sm.visible = true
 				var ang: float = TAU * float(sm_i) / float(SMOKE_PUFF_COUNT)
-				var rad: float = 0.08 + _s3_explode_t * 0.34
-				sm.position = center_p + Vector3(cos(ang) * rad, sin(ang) * rad * 0.7 + _s3_explode_t * 0.12, 0.06)
-				var sc: float = sin(clampf(_s3_explode_t, 0.05, 0.95) * PI) * 1.5
-				sm.scale = Vector3.ONE * maxf(0.1, sc)
-		else:
-			for sm: MeshInstance3D in _s3_smoke_puffs:
-				if sm.visible:
-					sm.visible = false
+				var sm_pos: Vector3 = center_p + Vector3(cos(ang) * rad, sin(ang) * rad * 0.7 + _s3_explode_t * 0.12, 0.06)
+				_s3_smoke_mm.set_instance_transform(sm_i, Transform3D(puff_basis, sm_pos))
+		elif _s3_smoke_mm_inst.visible:
+			_s3_smoke_mm_inst.visible = false

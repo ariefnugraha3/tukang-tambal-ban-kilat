@@ -14,6 +14,11 @@ static var _prim_cache: Dictionary[String, Array] = {}
 class MeshBuilder:
 	extends RefCounted
 
+	const SHADE_UP_TINT := Color("FFF6E2")
+	const SHADE_DOWN_TINT := Color("422818")
+	const SHADE_SIDE_DARK := Color("4A2E1C")
+	const SHADE_SIDE_LIGHT := Color("FFF3D6")
+
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -31,103 +36,180 @@ class MeshBuilder:
 		var side_dot: float = clampf(normal_world.x * 0.55 - normal_world.z * 0.35, -1.0, 1.0)
 		var c: Color = base_c
 		if up_dot > 0.0:
-			c = c.lerp(Color("FFF6E2"), up_dot * 0.065)
-		else:
-			c = c.lerp(Color("422818"), (-up_dot) * 0.24)
+			c = c.lerp(SHADE_UP_TINT, up_dot * 0.065)
+		elif up_dot < 0.0:
+			c = c.lerp(SHADE_DOWN_TINT, (-up_dot) * 0.24)
 		if side_dot < 0.0:
-			c = c.lerp(Color("4A2E1C"), (-side_dot) * 0.085)
+			c = c.lerp(SHADE_SIDE_DARK, (-side_dot) * 0.085)
 		elif side_dot > 0.0:
-			c = c.lerp(Color("FFF3D6"), side_dot * 0.035)
+			c = c.lerp(SHADE_SIDE_LIGHT, side_dot * 0.035)
 		c.a = base_c.a
 		return c
 
 	func add_tri(v0: Vector3, v1: Vector3, v2: Vector3, n0: Vector3, n1: Vector3, n2: Vector3, c: Color) -> void:
 		var base: int = verts.size()
-		# Pastikan winding CW (cross product berlawanan arah normal luar pada Godot).
 		var n_avg: Vector3 = (n0 + n1 + n2).normalized()
 		var cross: Vector3 = (v1 - v0).cross(v2 - v0)
-		verts.append(v0)
-		verts.append(v1)
-		verts.append(v2)
-		normals.append(n0)
-		normals.append(n1)
-		normals.append(n2)
-		colors.append(_shade_vertex_color(c, n0))
-		colors.append(_shade_vertex_color(c, n1))
-		colors.append(_shade_vertex_color(c, n2))
+		verts.resize(base + 3)
+		normals.resize(base + 3)
+		colors.resize(base + 3)
+		verts[base] = v0
+		verts[base + 1] = v1
+		verts[base + 2] = v2
+		normals[base] = n0
+		normals[base + 1] = n1
+		normals[base + 2] = n2
+		colors[base] = _shade_vertex_color(c, n0)
+		colors[base + 1] = _shade_vertex_color(c, n1)
+		colors[base + 2] = _shade_vertex_color(c, n2)
+		var ib: int = indices.size()
+		indices.resize(ib + 3)
+		indices[ib] = base
 		if cross.dot(n_avg) > 0.0:
-			indices.append(base)
-			indices.append(base + 2)
-			indices.append(base + 1)
+			indices[ib + 1] = base + 2
+			indices[ib + 2] = base + 1
 		else:
-			indices.append(base)
-			indices.append(base + 1)
-			indices.append(base + 2)
+			indices[ib + 1] = base + 1
+			indices[ib + 2] = base + 2
 
 	func add_quad(v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3, n0: Vector3, n1: Vector3, n2: Vector3, n3: Vector3, c: Color) -> void:
 		var base: int = verts.size()
 		var n_avg: Vector3 = (n0 + n1 + n2 + n3).normalized()
 		var cross: Vector3 = (v1 - v0).cross(v2 - v0)
-		verts.append(v0)
-		verts.append(v1)
-		verts.append(v2)
-		verts.append(v3)
-		normals.append(n0)
-		normals.append(n1)
-		normals.append(n2)
-		normals.append(n3)
-		colors.append(_shade_vertex_color(c, n0))
-		colors.append(_shade_vertex_color(c, n1))
-		colors.append(_shade_vertex_color(c, n2))
-		colors.append(_shade_vertex_color(c, n3))
+		verts.resize(base + 4)
+		normals.resize(base + 4)
+		colors.resize(base + 4)
+		verts[base] = v0
+		verts[base + 1] = v1
+		verts[base + 2] = v2
+		verts[base + 3] = v3
+		normals[base] = n0
+		normals[base + 1] = n1
+		normals[base + 2] = n2
+		normals[base + 3] = n3
+		colors[base] = _shade_vertex_color(c, n0)
+		colors[base + 1] = _shade_vertex_color(c, n1)
+		colors[base + 2] = _shade_vertex_color(c, n2)
+		colors[base + 3] = _shade_vertex_color(c, n3)
+		var ib: int = indices.size()
+		indices.resize(ib + 6)
 		if cross.dot(n_avg) > 0.0:
 			# Swap winding menjadi CW
-			indices.append(base)
-			indices.append(base + 2)
-			indices.append(base + 1)
-			indices.append(base)
-			indices.append(base + 3)
-			indices.append(base + 2)
+			indices[ib] = base
+			indices[ib + 1] = base + 2
+			indices[ib + 2] = base + 1
+			indices[ib + 3] = base
+			indices[ib + 4] = base + 3
+			indices[ib + 5] = base + 2
 		else:
-			indices.append(base)
-			indices.append(base + 1)
-			indices.append(base + 2)
-			indices.append(base)
-			indices.append(base + 2)
-			indices.append(base + 3)
+			indices[ib] = base
+			indices[ib + 1] = base + 1
+			indices[ib + 2] = base + 2
+			indices[ib + 3] = base
+			indices[ib + 4] = base + 2
+			indices[ib + 5] = base + 3
+
+	func add_shadow_disc(xform: Transform3D, segments: int, radius: float, center_alpha: float) -> void:
+		var base: int = verts.size()
+		var n_up: Vector3 = (xform.basis.inverse().transposed() * Vector3.UP).normalized()
+		var center_col := Color(Palette.SHADOW_BLOB.r, Palette.SHADOW_BLOB.g, Palette.SHADOW_BLOB.b, center_alpha)
+		var edge_col := Color(Palette.SHADOW_BLOB.r, Palette.SHADOW_BLOB.g, Palette.SHADOW_BLOB.b, 0.0)
+		verts.resize(base + 1 + segments)
+		normals.resize(base + 1 + segments)
+		colors.resize(base + 1 + segments)
+		verts[base] = xform * Vector3.ZERO
+		normals[base] = n_up
+		colors[base] = center_col
+		var step_a: float = TAU / float(segments)
+		for s: int in segments:
+			var a: float = step_a * float(s)
+			verts[base + 1 + s] = xform * Vector3(cos(a) * radius, 0.0, sin(a) * radius)
+			normals[base + 1 + s] = n_up
+			colors[base + 1 + s] = edge_col
+		var ib: int = indices.size()
+		indices.resize(ib + segments * 3)
+		for s: int in segments:
+			var next_s: int = ((s + 1) % segments) + 1
+			var o: int = ib + s * 3
+			indices[o] = base
+			indices[o + 1] = base + s + 1
+			indices[o + 2] = base + next_s
+
+	func add_ao_strip(xform: Transform3D, width: float, depth: float, alpha_inner: float) -> void:
+		var base: int = verts.size()
+		var hw: float = width * 0.5
+		var n_up: Vector3 = (xform.basis.inverse().transposed() * Vector3.UP).normalized()
+		var c_in := Color(Palette.SHADOW_BLOB.r, Palette.SHADOW_BLOB.g, Palette.SHADOW_BLOB.b, alpha_inner)
+		var c_out := Color(Palette.SHADOW_BLOB.r, Palette.SHADOW_BLOB.g, Palette.SHADOW_BLOB.b, 0.0)
+		verts.resize(base + 4)
+		normals.resize(base + 4)
+		colors.resize(base + 4)
+		verts[base] = xform * Vector3(-hw, 0.0, 0.0)
+		verts[base + 1] = xform * Vector3(hw, 0.0, 0.0)
+		verts[base + 2] = xform * Vector3(hw, 0.0, depth)
+		verts[base + 3] = xform * Vector3(-hw, 0.0, depth)
+		normals[base] = n_up
+		normals[base + 1] = n_up
+		normals[base + 2] = n_up
+		normals[base + 3] = n_up
+		colors[base] = c_in
+		colors[base + 1] = c_in
+		colors[base + 2] = c_out
+		colors[base + 3] = c_out
+		var ib: int = indices.size()
+		indices.resize(ib + 6)
+		indices[ib] = base
+		indices[ib + 1] = base + 1
+		indices[ib + 2] = base + 2
+		indices[ib + 3] = base
+		indices[ib + 4] = base + 2
+		indices[ib + 5] = base + 3
 
 	func append_arrays(prim_arrays: Array, xform: Transform3D, c: Color) -> void:
 		var pv: PackedVector3Array = prim_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
 		var pn: PackedVector3Array = prim_arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array
 		var pi: PackedInt32Array = prim_arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
 		var base: int = verts.size()
+		var v_cnt: int = pv.size()
+		var i_cnt: int = pi.size()
 		var n_basis: Basis = xform.basis.inverse().transposed()
 		var det_neg: bool = xform.basis.determinant() < 0.0
-		for i: int in pv.size():
+		verts.resize(base + v_cnt)
+		normals.resize(base + v_cnt)
+		colors.resize(base + v_cnt)
+		for i: int in v_cnt:
 			var n_w: Vector3 = (n_basis * pn[i]).normalized()
-			verts.append(xform * pv[i])
-			normals.append(n_w)
-			colors.append(_shade_vertex_color(c, n_w))
+			var dst: int = base + i
+			verts[dst] = xform * pv[i]
+			normals[dst] = n_w
+			colors[dst] = _shade_vertex_color(c, n_w)
+		var ib: int = indices.size()
+		indices.resize(ib + i_cnt)
 		if not det_neg:
-			for idx: int in pi:
-				indices.append(base + idx)
+			for i: int in i_cnt:
+				indices[ib + i] = base + pi[i]
 		else:
-			for t: int in range(0, pi.size(), 3):
-				indices.append(base + pi[t])
-				indices.append(base + pi[t + 2])
-				indices.append(base + pi[t + 1])
+			for t: int in range(0, i_cnt, 3):
+				indices[ib + t] = base + pi[t]
+				indices[ib + t + 1] = base + pi[t + 2]
+				indices[ib + t + 2] = base + pi[t + 1]
 
 	func add_box(xform: Transform3D, size: Vector3, c: Color) -> void:
 		var scaled: Transform3D = xform.scaled_local(size)
 		append_arrays(MeshFactory._prim_box(), scaled, c)
 
 	func add_cylinder(xform: Transform3D, radius_top: float, radius_bot: float, height: float, c: Color, segs: int = 10) -> void:
-		var arr: Array = MeshFactory._prim_cylinder(radius_top, radius_bot, height, segs)
-		append_arrays(arr, xform, c)
+		if absf(radius_top - radius_bot) < 0.0005 and radius_top > 0.0005:
+			var scaled: Transform3D = xform.scaled_local(Vector3(radius_top, height, radius_top))
+			append_arrays(MeshFactory._prim_unit_cylinder(segs), scaled, c)
+		else:
+			var arr: Array = MeshFactory._prim_cylinder(radius_top, radius_bot, height, segs)
+			append_arrays(arr, xform, c)
 
 	func add_sphere(xform: Transform3D, radius_vec: Vector3, c: Color) -> void:
 		var scaled: Transform3D = xform.scaled_local(radius_vec * 2.0)
-		append_arrays(MeshFactory._prim_sphere(), scaled, c)
+		var max_r: float = maxf(absf(radius_vec.x), maxf(absf(radius_vec.y), absf(radius_vec.z)))
+		append_arrays(MeshFactory._prim_sphere_lod(max_r), scaled, c)
 
 	func add_capsule(xform: Transform3D, radius: float, height: float, c: Color) -> void:
 		var arr: Array = MeshFactory._prim_capsule(radius, height)
@@ -323,14 +405,47 @@ static func _prim_box() -> Array:
 
 
 static func _prim_sphere() -> Array:
-	if not _prim_cache.has("sphere"):
+	return _prim_sphere_lod(0.25)
+
+
+static func _prim_sphere_lod(max_r: float) -> Array:
+	# Auto-LOD berdasarkan radius agar detail mungil (mata, kilau, bunga, baut) tidak membakar 144 tris per bola.
+	var key: String
+	var rad_segs: int
+	var ring_cnt: int
+	if max_r <= 0.055:
+		key = "sphere_tiny"
+		rad_segs = 6
+		ring_cnt = 3
+	elif max_r <= 0.16:
+		key = "sphere_med"
+		rad_segs = 8
+		ring_cnt = 4
+	else:
+		key = "sphere_hi"
+		rad_segs = 10
+		ring_cnt = 5
+	if not _prim_cache.has(key):
 		var m := SphereMesh.new()
 		m.radius = 0.5
 		m.height = 1.0
-		m.radial_segments = 12
-		m.rings = 6
-		_prim_cache["sphere"] = m.get_mesh_arrays()
-	return _prim_cache["sphere"]
+		m.radial_segments = rad_segs
+		m.rings = ring_cnt
+		_prim_cache[key] = m.get_mesh_arrays()
+	return _prim_cache[key]
+
+
+static func _prim_unit_cylinder(segs: int) -> Array:
+	var key: String = "ucyl_%d" % segs
+	if not _prim_cache.has(key):
+		var m := CylinderMesh.new()
+		m.top_radius = 1.0
+		m.bottom_radius = 1.0
+		m.height = 1.0
+		m.radial_segments = segs
+		m.rings = 1
+		_prim_cache[key] = m.get_mesh_arrays()
+	return _prim_cache[key]
 
 
 static func _prim_cylinder(r_top: float, r_bot: float, height: float, segs: int) -> Array:

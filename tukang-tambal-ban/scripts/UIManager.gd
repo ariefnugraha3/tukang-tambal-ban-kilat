@@ -17,6 +17,7 @@ signal continue_to_shop_requested()
 signal next_day_requested()
 signal return_to_menu_requested()
 signal shop_visibility_changed(is_open: bool)
+signal special_vehicle_tapped()
 
 
 class RollingDoorBackdrop:
@@ -169,10 +170,19 @@ var _style_stage_idle: StyleBoxFlat = null
 var stage_panel: PanelContainer = null
 var stage_idle_label: Label = null
 var workbench_frame: PanelContainer = null
+var workbench_subviewport: SubViewport = null
 var workbench_3d: Workbench3D = null
 var stage_1: Stage1Bolts = null
 var stage_2: Stage2Patch = null
 var stage_3: Stage3Pump = null
+var special_overlay: SpecialMinigameOverlay = null
+var special_event_btn: Button = null
+var _special_patience_bar: ProgressBar = null
+var _special_minigame_active: bool = false
+var _special_btn_sb_fill: StyleBoxFlat = null
+var _saved_s1_visible: bool = false
+var _saved_s2_visible: bool = false
+var _saved_s3_visible: bool = false
 
 # Pooled HUD feedback (floating automotive comedy bubbles & floating texts)
 var _patience_cards: Array[PatienceBubble] = []
@@ -209,6 +219,7 @@ var _upgrade_rows: Dictionary[String, Dictionary] = {}
 var _cosmetic_rows: Dictionary[String, Dictionary] = {}
 var _cosmetic_cat_buttons: Dictionary[String, Button] = {}
 var _cosmetic_cat_containers: Dictionary[String, Control] = {}
+var _cosmetic_cat_built: Dictionary[String, bool] = {}
 var _cosmetic_scroll: ScrollContainer = null
 var _cosmetic_progress_label: Label = null
 var _cosmetic_progress_bar: ProgressBar = null
@@ -240,6 +251,9 @@ var _last_timer_sec: int = -1
 var _last_turbo_cd: int = -1
 var _last_turbo_ready: bool = false
 var _last_stage_idx: int = -1
+var _shop_built: bool = false
+var _shop_dirty: bool = true
+var _style_cache: Dictionary[String, StyleBoxFlat] = {}
 
 
 func _ready() -> void:
@@ -294,6 +308,9 @@ func _make_card_style(
 	margin: int = 12,
 	shadow_sz: int = 8
 ) -> StyleBoxFlat:
+	var key: String = "c_%s_%s_%d_%d_%d_%d_%d" % [bg.to_html(true), border.to_html(true), radius, border_w, bottom_w, margin, shadow_sz]
+	if _style_cache.has(key):
+		return _style_cache[key]
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -305,16 +322,21 @@ func _make_card_style(
 		sb.shadow_color = Color(0.18, 0.10, 0.04, 0.16)
 		sb.shadow_size = shadow_sz
 		sb.shadow_offset = Vector2(0, 3)
+	_style_cache[key] = sb
 	return sb
 
 
 func _make_inset_style(bg: Color = Palette.UI_CREAM_INSET, radius: int = 14, margin: int = 10, border_col: Color = Palette.UI_INSET_BORDER) -> StyleBoxFlat:
+	var key: String = "i_%s_%s_%d_%d" % [bg.to_html(true), border_col.to_html(true), radius, margin]
+	if _style_cache.has(key):
+		return _style_cache[key]
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border_col
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(radius)
 	sb.set_content_margin_all(margin)
+	_style_cache[key] = sb
 	return sb
 
 
@@ -486,7 +508,9 @@ func _on_cosmetic_category_selected(cat: String) -> void:
 	if AudioManager != null:
 		AudioManager.play_sfx("ui_click")
 	_active_cosmetic_cat = cat
+	_ensure_cosmetic_cat_built(cat)
 	_update_cosmetic_category_tabs()
+	_refresh_shop_ui()
 	if _cosmetic_scroll != null:
 		_cosmetic_scroll.scroll_vertical = 0
 
@@ -542,13 +566,52 @@ func _build_hud() -> void:
 		bar_holder.add_child(p_card)
 		_patience_cards.append(p_card)
 
+	# Tombol event kendaraan absurd melayang di atas area diorama (mudah ditekan di layar HP!)
+	special_event_btn = _make_button("EVENT SPESIAL!", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(168, 52), 14)
+	special_event_btn.name = "SpecialEventButton"
+	special_event_btn.size = Vector2(174.0, 52.0)
+	special_event_btn.add_theme_stylebox_override("normal", _make_card_style(Palette.UI_AMBER, Palette.UI_AMBER_DARK, 15, 2, 5, 6, 4))
+	special_event_btn.add_theme_stylebox_override("hover", _make_card_style(Palette.UI_AMBER.lightened(0.05), Palette.UI_AMBER_DARK, 15, 2, 5, 6, 4))
+	special_event_btn.add_theme_stylebox_override("pressed", _make_card_style(Palette.UI_AMBER.darkened(0.08), Palette.UI_AMBER_DARK, 15, 2, 2, 6, 1))
+	special_event_btn.visible = false
+	special_event_btn.pressed.connect(func() -> void:
+		if AudioManager != null:
+			AudioManager.play_sfx("ui_click")
+		special_vehicle_tapped.emit()
+	)
+	hud_root.add_child(special_event_btn)
+
+	_special_patience_bar = ProgressBar.new()
+	_special_patience_bar.name = "SpecialPatienceBar"
+	_special_patience_bar.show_percentage = false
+	_special_patience_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_special_patience_bar.anchor_left = 0.08
+	_special_patience_bar.anchor_right = 0.92
+	_special_patience_bar.anchor_top = 1.0
+	_special_patience_bar.anchor_bottom = 1.0
+	_special_patience_bar.offset_top = -12.0
+	_special_patience_bar.offset_bottom = -6.0
+	_special_patience_bar.max_value = 1.0
+	_special_patience_bar.value = 1.0
+	var sp_bg := StyleBoxFlat.new()
+	sp_bg.bg_color = Color("3E2718")
+	sp_bg.set_corner_radius_all(3)
+	_special_btn_sb_fill = StyleBoxFlat.new()
+	_special_btn_sb_fill.bg_color = Palette.UI_EMERALD
+	_special_btn_sb_fill.set_corner_radius_all(3)
+	_special_patience_bar.add_theme_stylebox_override("background", sp_bg)
+	_special_patience_bar.add_theme_stylebox_override("fill", _special_btn_sb_fill)
+	special_event_btn.add_child(_special_patience_bar)
+
 	# Pooled floating text labels
 	for f_i: int in 10:
 		var fl := Label.new()
 		fl.name = "FloatText_%d" % f_i
 		fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_style_label(fl, 21, Palette.UI_ESPRESSO, "display")
-		fl.size = Vector2(240.0, 34.0)
+		fl.add_theme_color_override("font_outline_color", Palette.UI_ESPRESSO)
+		fl.add_theme_constant_override("outline_size", 5)
+		fl.size = Vector2(260.0, 36.0)
 		fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		fl.visible = false
 		hud_root.add_child(fl)
@@ -773,8 +836,11 @@ func _build_hud() -> void:
 	sv.msaa_3d = Viewport.MSAA_DISABLED
 	sv.own_world_3d = true
 	sv.handle_input_locally = false
-	sv.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if GameManager != null:
+		sv.scaling_3d_scale = GameManager.get_last_applied_3d_scale()
 	sv_container.add_child(sv)
+	workbench_subviewport = sv
 
 	workbench_3d = Workbench3D.new()
 	workbench_3d.name = "Workbench3D"
@@ -799,6 +865,11 @@ func _build_hud() -> void:
 	stage_3.workbench_rect_control = workbench_frame
 	stage_3.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage_stack.add_child(stage_3)
+
+	special_overlay = SpecialMinigameOverlay.new()
+	special_overlay.name = "SpecialMinigameOverlay"
+	special_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage_stack.add_child(special_overlay)
 
 
 func _build_menus() -> void:
@@ -949,7 +1020,6 @@ func _build_menus() -> void:
 	m_vbox.add_child(menu_credits_btn)
 
 	_build_recap_modal()
-	_build_shop_modal()
 	_build_settings_modal()
 	_build_credits_modal()
 
@@ -1148,6 +1218,7 @@ func _build_shop_modal() -> void:
 	shop_tabs.add_theme_color_override("font_selected_color", Palette.UI_ESPRESSO)
 	shop_tabs.add_theme_color_override("font_hovered_color", Palette.UI_ESPRESSO)
 	shop_tabs.add_theme_color_override("font_unselected_color", Palette.UI_MUTED_INK)
+	shop_tabs.tab_changed.connect(_on_shop_tab_changed)
 	vb.add_child(shop_tabs)
 
 	# TAB 1: Peralatan (5 Upgrades dengan Badge Level Tipografi Bersih)
@@ -1305,7 +1376,6 @@ func _build_shop_modal() -> void:
 	_cosmetic_scroll.add_child(cos_holder)
 
 	for cat: String in GameManager.COSMETIC_CATEGORY_ORDER:
-		var meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
 		var cat_box := VBoxContainer.new()
 		cat_box.name = "CosmeticCatList_" + cat
 		cat_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1313,64 +1383,7 @@ func _build_shop_modal() -> void:
 		cat_box.visible = (cat == _active_cosmetic_cat)
 		cos_holder.add_child(cat_box)
 		_cosmetic_cat_containers[cat] = cat_box
-
-		var sec_lbl := Label.new()
-		sec_lbl.text = str(meta["title"])
-		_style_label(sec_lbl, 15, Palette.UI_ESPRESSO, "display")
-		cat_box.add_child(sec_lbl)
-
-		var entries: Array = GameManager.COSMETICS_CONFIG[cat] as Array
-		for entry_v: Variant in entries:
-			var entry: Dictionary = entry_v as Dictionary
-			var item_id: String = str(entry["id"])
-			var row_card := PanelContainer.new()
-			row_card.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_CREAM_INSET, 14, 10))
-			cat_box.add_child(row_card)
-
-			var row_hb := HBoxContainer.new()
-			row_hb.add_theme_constant_override("separation", 10)
-			row_card.add_child(row_hb)
-
-			var swatch_a := Color(str(entry.get("swatch_a", "C99A62")))
-			var swatch_b := Color(str(entry.get("swatch_b", "8C4A1E")))
-			var swatch_badge := _make_swatch_badge(swatch_a, swatch_b, str(meta["badge"]))
-			row_hb.add_child(swatch_badge)
-
-			var info_vb := VBoxContainer.new()
-			info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-			info_vb.add_theme_constant_override("separation", 3)
-			row_hb.add_child(info_vb)
-
-			var name_l := Label.new()
-			name_l.text = str(entry["name"])
-			name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_style_label(name_l, 14, Palette.UI_ESPRESSO, "display")
-			info_vb.add_child(name_l)
-
-			var bonus_tag: String = str(entry.get("bonus_tag", ""))
-			if not bonus_tag.is_empty():
-				var perk_pill := PanelContainer.new()
-				perk_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-				perk_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_SAGE_TINT, 7, 3, Color("8EB89B")))
-				info_vb.add_child(perk_pill)
-				var perk_lbl := Label.new()
-				perk_lbl.text = "  Bonus: %s  " % bonus_tag
-				_style_label(perk_lbl, 11, Palette.UI_EMERALD_DARK, "display")
-				perk_pill.add_child(perk_lbl)
-
-			var desc_l := Label.new()
-			desc_l.text = str(entry["desc"])
-			desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_style_label(desc_l, 12, Palette.UI_MUTED_INK, "medium")
-			info_vb.add_child(desc_l)
-
-			var act_b := _make_button("Pasang", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(114, 48), 13)
-			act_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			act_b.pressed.connect(_on_cosmetic_pressed.bind(cat, item_id))
-			row_hb.add_child(act_b)
-
-			_cosmetic_rows[item_id] = {"cat": cat, "btn": act_b}
+		_cosmetic_cat_built[cat] = false
 
 	_update_cosmetic_category_tabs()
 
@@ -1950,6 +1963,7 @@ func _connect_signals() -> void:
 			_refresh_menu_status()
 		)
 		GameManager.settings_changed.connect(_refresh_settings_ui)
+		GameManager.quality_settings_applied.connect(_on_quality_settings_applied)
 
 	if SaveManager != null:
 		SaveManager.save_load_failed.connect(show_fatal_error)
@@ -1975,8 +1989,118 @@ func _sync_initial_state() -> void:
 	_on_reputation_changed(GameManager.current_reputation)
 	menu_day_label.text = "Hari %d" % GameManager.get_current_day()
 	_refresh_menu_status()
-	_refresh_shop_ui()
+	_shop_dirty = true
 	_refresh_settings_ui()
+	_sync_workbench_viewport_state()
+
+
+func _on_quality_settings_applied(scale_3d: float, _msaa_mode: Viewport.MSAA) -> void:
+	if workbench_subviewport != null:
+		workbench_subviewport.msaa_3d = Viewport.MSAA_DISABLED
+		workbench_subviewport.scaling_3d_scale = scale_3d
+
+
+func _sync_workbench_viewport_state() -> void:
+	if workbench_subviewport == null or workbench_3d == null:
+		return
+	var hud_visible: bool = hud_root != null and hud_root.visible
+	var blocked_by_modal: bool = not _modal_stack.is_empty()
+	if not hud_visible or blocked_by_modal or _special_minigame_active:
+		workbench_subviewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		workbench_3d.set_process(false)
+	elif _last_stage_idx >= 1 and _last_stage_idx <= 3:
+		workbench_subviewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+		workbench_3d.set_process(true)
+	else:
+		workbench_3d.set_process(false)
+		workbench_subviewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _ensure_shop_modal_built() -> void:
+	if _shop_built:
+		return
+	_shop_built = true
+	_build_shop_modal()
+	_shop_dirty = true
+
+
+func _on_shop_tab_changed(tab_idx: int) -> void:
+	if tab_idx == 1:
+		_ensure_cosmetic_cat_built(_active_cosmetic_cat)
+		_refresh_shop_ui()
+
+
+func _ensure_cosmetic_cat_built(cat: String) -> void:
+	if not _shop_built or bool(_cosmetic_cat_built.get(cat, false)):
+		return
+	if not _cosmetic_cat_containers.has(cat):
+		return
+	_cosmetic_cat_built[cat] = true
+	var cat_box: Control = _cosmetic_cat_containers[cat]
+	var meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
+
+	var sec_lbl := Label.new()
+	sec_lbl.text = str(meta["title"])
+	_style_label(sec_lbl, 15, Palette.UI_ESPRESSO, "display")
+	cat_box.add_child(sec_lbl)
+
+	var entries: Array = GameManager.COSMETICS_CONFIG[cat] as Array
+	for entry_v: Variant in entries:
+		var entry: Dictionary = entry_v as Dictionary
+		var item_id: String = str(entry["id"])
+		var row_card := PanelContainer.new()
+		row_card.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_CREAM_INSET, 14, 10))
+		cat_box.add_child(row_card)
+
+		var row_hb := HBoxContainer.new()
+		row_hb.add_theme_constant_override("separation", 10)
+		row_card.add_child(row_hb)
+
+		var swatch_a := Color(str(entry.get("swatch_a", "C99A62")))
+		var swatch_b := Color(str(entry.get("swatch_b", "8C4A1E")))
+		var swatch_badge := _make_swatch_badge(swatch_a, swatch_b, str(meta["badge"]))
+		row_hb.add_child(swatch_badge)
+
+		var info_vb := VBoxContainer.new()
+		info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		info_vb.add_theme_constant_override("separation", 3)
+		row_hb.add_child(info_vb)
+
+		var name_l := Label.new()
+		name_l.text = str(entry["name"])
+		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_style_label(name_l, 14, Palette.UI_ESPRESSO, "display")
+		info_vb.add_child(name_l)
+
+		var bonus_tag: String = str(entry.get("bonus_tag", ""))
+		if not bonus_tag.is_empty():
+			var perk_pill := PanelContainer.new()
+			perk_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			perk_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_SAGE_TINT, 7, 3, Color("8EB89B")))
+			info_vb.add_child(perk_pill)
+			var perk_lbl := Label.new()
+			perk_lbl.text = "  Bonus: %s  " % bonus_tag
+			_style_label(perk_lbl, 11, Palette.UI_EMERALD_DARK, "display")
+			perk_pill.add_child(perk_lbl)
+
+		var desc_l := Label.new()
+		desc_l.text = str(entry["desc"])
+		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_style_label(desc_l, 12, Palette.UI_MUTED_INK, "medium")
+		info_vb.add_child(desc_l)
+
+		var act_b := _make_button("Pasang", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(114, 48), 13)
+		act_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		act_b.pressed.connect(_on_cosmetic_pressed.bind(cat, item_id))
+		row_hb.add_child(act_b)
+
+		_cosmetic_rows[item_id] = {
+			"cat": cat,
+			"btn": act_b,
+			"price": int(entry["price"]),
+			"palette": "emerald",
+		}
 
 
 func _refresh_menu_status() -> void:
@@ -2027,14 +2151,78 @@ func hide_all_patience_bars() -> void:
 	for card: PatienceBubble in _patience_cards:
 		if card != null:
 			card.visible = false
+	if special_event_btn != null:
+		special_event_btn.visible = false
+
+
+func set_special_minigame_active(active: bool, cfg: Dictionary = {}) -> void:
+	if active == _special_minigame_active:
+		return
+	_special_minigame_active = active
+	if active:
+		_saved_s1_visible = stage_1.visible
+		_saved_s2_visible = stage_2.visible
+		_saved_s3_visible = stage_3.visible
+		stage_1.visible = false
+		stage_2.visible = false
+		stage_2.set_process(false)
+		stage_3.reset_hold_state()
+		stage_3.visible = false
+		stage_3.set_process(false)
+		if workbench_frame != null:
+			workbench_frame.visible = false
+		if special_event_btn != null:
+			special_event_btn.visible = false
+		if special_overlay != null:
+			special_overlay.setup(cfg)
+	else:
+		if special_overlay != null:
+			special_overlay.deactivate()
+		if workbench_frame != null:
+			workbench_frame.visible = true
+		stage_1.visible = _saved_s1_visible
+		stage_2.visible = _saved_s2_visible
+		stage_2.set_process(_saved_s2_visible)
+		stage_3.visible = _saved_s3_visible
+		stage_3.set_process(_saved_s3_visible)
+	_sync_workbench_viewport_state()
+
+
+func update_special_event_button(sp: SpecialVehicle3D, camera: Camera3D, time_sec: float) -> void:
+	if special_event_btn == null:
+		return
+	if sp == null or not sp.is_active or sp.is_departing or sp.is_serving or not hud_root.visible or camera == null:
+		if special_event_btn.visible:
+			special_event_btn.visible = false
+		return
+
+	var callout: String = str(sp.config.get("callout", "EVENT SPESIAL!"))
+	if special_event_btn.text != callout:
+		special_event_btn.text = callout
+	var ratio: float = sp.get_patience_ratio()
+	if _special_patience_bar != null:
+		_special_patience_bar.value = ratio
+		_special_btn_sb_fill.bg_color = Palette.UI_CORAL if ratio <= 0.30 else (Palette.UI_AMBER if ratio <= 0.60 else Palette.UI_EMERALD)
+
+	var vp_w: float = get_viewport().get_visible_rect().size.x if get_viewport() != null else 540.0
+	var proj: Vector2 = camera.unproject_position(sp.get_badge_world_pos())
+	var bob_y: float = 0.0 if (GameManager != null and GameManager.is_reduced_motion()) else sin(time_sec * 8.0) * 3.5
+	var bx: float = clampf(proj.x - special_event_btn.size.x * 0.5, 8.0, maxf(8.0, vp_w - special_event_btn.size.x - 8.0))
+	var by: float = clampf(proj.y - 26.0 + bob_y, 128.0, 424.0)
+	special_event_btn.position = Vector2(roundf(bx), roundf(by))
+	if not special_event_btn.visible:
+		special_event_btn.visible = true
 
 
 func show_main_menu() -> void:
 	_shop_is_post_day = false
+	if _special_minigame_active:
+		set_special_minigame_active(false)
 	close_all_modals()
 	hud_root.visible = false
 	main_menu_panel.visible = true
 	hide_all_patience_bars()
+	_sync_workbench_viewport_state()
 	if GameManager != null:
 		menu_day_label.text = "  Hari %d  " % GameManager.get_current_day()
 		menu_money_label.text = "  " + GameManager.format_rp(GameManager.get_money()) + "  "
@@ -2045,6 +2233,8 @@ func show_main_menu() -> void:
 
 func show_gameplay_hud() -> void:
 	_shop_is_post_day = false
+	if _special_minigame_active:
+		set_special_minigame_active(false)
 	close_all_modals()
 	main_menu_panel.visible = false
 	hud_root.visible = true
@@ -2061,14 +2251,16 @@ func show_fatal_error(reason: String) -> void:
 
 
 func open_shop(is_post_day: bool) -> void:
+	_ensure_shop_modal_built()
 	_shop_is_post_day = is_post_day
+	_shop_dirty = true
+	_push_modal("shop", shop_modal)
 	_refresh_shop_ui()
 	if shop_close_btn != null:
 		shop_close_btn.text = "Menu Utama" if is_post_day else "Kembali"
 	shop_next_day_btn.visible = is_post_day
 	if is_post_day and GameManager != null:
 		shop_next_day_btn.text = "Mulai Hari %d" % GameManager.get_current_day()
-	_push_modal("shop", shop_modal)
 	shop_visibility_changed.emit(true)
 
 
@@ -2133,6 +2325,7 @@ func close_top_modal() -> bool:
 			return_to_menu_requested.emit()
 	if _modal_stack.is_empty() and main_menu_panel != null and main_menu_panel.visible and menu_play_btn != null and menu_play_btn.is_inside_tree():
 		menu_play_btn.grab_focus()
+	_sync_workbench_viewport_state()
 	return true
 
 
@@ -2147,6 +2340,7 @@ func close_all_modals() -> void:
 			ctrl.visible = false
 	if closed_shop:
 		shop_visibility_changed.emit(false)
+	_sync_workbench_viewport_state()
 
 
 func has_open_modal() -> bool:
@@ -2184,10 +2378,12 @@ func _push_modal(id: String, ctrl: Control) -> void:
 	if id in _modal_stack:
 		ctrl.visible = true
 		ctrl.move_to_front()
+		_sync_workbench_viewport_state()
 		return
 	_modal_stack.append(id)
 	ctrl.visible = true
 	ctrl.move_to_front()
+	_sync_workbench_viewport_state()
 
 
 func _pop_modal_entry(id: String) -> void:
@@ -2195,6 +2391,7 @@ func _pop_modal_entry(id: String) -> void:
 	var ctrl: Control = _modal_by_id(id)
 	if ctrl != null:
 		ctrl.visible = false
+	_sync_workbench_viewport_state()
 
 
 func _modal_by_id(id: String) -> Control:
@@ -2258,6 +2455,7 @@ func set_active_stage(stage_idx: int) -> void:
 		stage_2.deactivate()
 	if stage_idx != 3:
 		stage_3.deactivate()
+	_sync_workbench_viewport_state()
 
 
 func update_patience_bars(vehicles: Array[Vehicle3D], camera: Camera3D, time_sec: float) -> void:
@@ -2283,12 +2481,12 @@ func update_patience_bars(vehicles: Array[Vehicle3D], camera: Camera3D, time_sec
 			card.position = target_pos
 
 		var ratio: float = v.get_patience_ratio()
-		var v_name: String = str(v.config.get("name", ""))
-		card.update_state(v.vehicle_id, v_name, ratio, i == 0, time_sec)
+		card.update_state(v.vehicle_id, "", ratio, i == 0, time_sec)
 
 		if v.vehicle_id == "V05" and ratio < 0.30:
 			var blink_alpha: float = 0.45 if int(floor(time_sec * 8.0)) % 2 == 0 else 1.0
-			card.modulate.a = blink_alpha
+			if not is_equal_approx(card.modulate.a, blink_alpha):
+				card.modulate.a = blink_alpha
 		elif card.modulate.a != 1.0:
 			card.modulate.a = 1.0
 
@@ -2317,7 +2515,9 @@ func _on_money_changed(new_amount: int) -> void:
 	var txt: String = GameManager.format_rp(new_amount)
 	money_label.text = txt
 	menu_money_label.text = "  " + txt + "  "
-	shop_money_label.text = "  " + txt + "  "
+	if shop_money_label != null:
+		shop_money_label.text = "  " + txt + "  "
+	_shop_dirty = true
 
 
 func _on_reputation_changed(new_rep: int) -> void:
@@ -2335,9 +2535,16 @@ func _on_day_started(day_num: int) -> void:
 func _refresh_shop_ui() -> void:
 	if GameManager == null:
 		return
-	var cur_money: int = GameManager.get_money()
-	shop_money_label.text = "  " + GameManager.format_rp(cur_money) + "  "
 	_refresh_menu_status()
+	if not _shop_built or shop_modal == null or not shop_modal.visible:
+		_shop_dirty = true
+		return
+	_shop_dirty = false
+
+	var cur_money: int = GameManager.get_money()
+	var money_txt: String = "  " + GameManager.format_rp(cur_money) + "  "
+	if shop_money_label.text != money_txt:
+		shop_money_label.text = money_txt
 
 	for upg_id: String in _upgrade_rows.keys():
 		var row: Dictionary = _upgrade_rows[upg_id] as Dictionary
@@ -2349,23 +2556,33 @@ func _refresh_shop_ui() -> void:
 		var badge_val: Label = row["badge_val"] as Label
 		var lvl_bar: ProgressBar = row["lvl_bar"] as ProgressBar
 		var btn: Button = row["btn"] as Button
-		name_l.text = str(cfg["name"])
-		lvl_l.text = "Lv. %d / %d" % [lvl, GameManager.MAX_UPGRADE_LEVEL]
-		badge_val.text = str(lvl)
-		lvl_bar.value = float(lvl)
-		if lvl >= GameManager.MAX_UPGRADE_LEVEL:
-			btn.text = "Maksimal"
-			btn.disabled = true
-		else:
-			btn.text = GameManager.format_rp(cost)
-			btn.disabled = cur_money < cost
+		var nm: String = str(cfg["name"])
+		if name_l.text != nm:
+			name_l.text = nm
+		var lv_str: String = "Lv. %d / %d" % [lvl, GameManager.MAX_UPGRADE_LEVEL]
+		if lvl_l.text != lv_str:
+			lvl_l.text = lv_str
+		var bv_str: String = str(lvl)
+		if badge_val.text != bv_str:
+			badge_val.text = bv_str
+		if lvl_bar.value != float(lvl):
+			lvl_bar.value = float(lvl)
+		var want_txt: String = "Maksimal" if lvl >= GameManager.MAX_UPGRADE_LEVEL else GameManager.format_rp(cost)
+		var want_dis: bool = (lvl >= GameManager.MAX_UPGRADE_LEVEL) or (cur_money < cost)
+		if btn.text != want_txt:
+			btn.text = want_txt
+		if btn.disabled != want_dis:
+			btn.disabled = want_dis
 
 	if _cosmetic_progress_label != null and _cosmetic_progress_bar != null:
 		var owned_c: int = GameManager.get_unlocked_cosmetic_count()
 		var total_c: int = GameManager.get_total_cosmetic_count()
-		_cosmetic_progress_label.text = "%d / %d Terbuka" % [owned_c, total_c]
+		var prog_str: String = "%d / %d Terbuka" % [owned_c, total_c]
+		if _cosmetic_progress_label.text != prog_str:
+			_cosmetic_progress_label.text = prog_str
 		_cosmetic_progress_bar.max_value = float(total_c)
-		_cosmetic_progress_bar.value = float(owned_c)
+		if _cosmetic_progress_bar.value != float(owned_c):
+			_cosmetic_progress_bar.value = float(owned_c)
 
 	for item_id: String in _cosmetic_rows.keys():
 		var row: Dictionary = _cosmetic_rows[item_id] as Dictionary
@@ -2373,31 +2590,44 @@ func _refresh_shop_ui() -> void:
 		var btn: Button = row["btn"] as Button
 		var unlocked: bool = GameManager.is_cosmetic_unlocked(item_id)
 		var equipped: bool = GameManager.get_equipped_cosmetic(cat) == item_id
+		var want_txt: String
+		var want_dis: bool
+		var want_pal: String
 		if equipped:
-			btn.text = "Terpasang"
-			btn.disabled = true
-			_apply_button_palette(btn, Palette.UI_EMERALD, Palette.UI_EMERALD_DARK, Palette.FLOUR_WHITE)
+			want_txt = "Terpasang"
+			want_dis = true
+			want_pal = "emerald"
 		elif unlocked:
-			btn.text = "Pasang"
-			btn.disabled = false
-			_apply_button_palette(btn, Palette.UI_EMERALD, Palette.UI_EMERALD_DARK, Palette.FLOUR_WHITE)
+			want_txt = "Pasang"
+			want_dis = false
+			want_pal = "emerald"
 		else:
-			var price: int = _cosmetic_price(cat, item_id)
-			btn.text = GameManager.format_rp(price)
-			btn.disabled = cur_money < price
-			_apply_button_palette(btn, Palette.UI_AMBER, Palette.UI_AMBER_DARK, Palette.UI_ESPRESSO)
+			var price: int = int(row.get("price", _cosmetic_price(cat, item_id)))
+			want_txt = GameManager.format_rp(price)
+			want_dis = cur_money < price
+			want_pal = "amber"
+
+		if btn.text != want_txt:
+			btn.text = want_txt
+		if btn.disabled != want_dis:
+			btn.disabled = want_dis
+		if str(row.get("palette", "")) != want_pal:
+			row["palette"] = want_pal
+			if want_pal == "emerald":
+				_apply_button_palette(btn, Palette.UI_EMERALD, Palette.UI_EMERALD_DARK, Palette.FLOUR_WHITE)
+			else:
+				_apply_button_palette(btn, Palette.UI_AMBER, Palette.UI_AMBER_DARK, Palette.UI_ESPRESSO)
 
 	for prod_id: String in _iap_rows.keys():
 		var row: Dictionary = _iap_rows[prod_id] as Dictionary
 		var btn: Button = row["btn"] as Button
 		var owned: bool = (prod_id == "remove_ads" and GameManager.is_ads_removed()) or (prod_id == "sultan_pack" and GameManager.has_sultan_pack())
-		if owned:
-			btn.text = "Aktif"
-			btn.disabled = true
-		else:
-			var prod: Dictionary = GameManager.IAP_PRODUCTS[prod_id] as Dictionary
-			btn.text = str(prod["price_label"])
-			btn.disabled = false
+		var prod: Dictionary = GameManager.IAP_PRODUCTS[prod_id] as Dictionary
+		var want_txt: String = "Aktif" if owned else str(prod["price_label"])
+		if btn.text != want_txt:
+			btn.text = want_txt
+		if btn.disabled != owned:
+			btn.disabled = owned
 
 
 func _apply_button_palette(btn: Button, bg_col: Color, lip_col: Color, txt_col: Color) -> void:
