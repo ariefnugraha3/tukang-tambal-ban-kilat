@@ -35,6 +35,8 @@ var _glass_mesh: MeshInstance3D = null
 var _shadow_mesh: MeshInstance3D = null
 var _wheels_mm_inst: MultiMeshInstance3D = null
 var _wheels_mm: MultiMesh = null
+var _special_rig: SpecialVehicle3D = null
+var _is_special_vehicle: bool = false
 var _wheel_positions: Array[Vector3] = []
 var _wheel_spin_rad: float = 0.0
 var _wheel_radius: float = 0.175
@@ -48,6 +50,9 @@ var _prev_world_pos: Vector3 = Vector3.ZERO
 
 
 static func prewarm_vehicle_type(vid: String) -> void:
+	if GameManager.is_special_vehicle(vid):
+		SpecialVehicle3D.prewarm_all()
+		return
 	_build_body_mesh(vid)
 	_build_glass_mesh(vid)
 	var wheel_r: float = float(WHEEL_RADIUS_BY_TYPE.get(vid, 0.16))
@@ -112,6 +117,11 @@ func _ensure_structure() -> void:
 	_wheels_mm_inst.material_override = Palette.mat_matte()
 	_body_pivot.add_child(_wheels_mm_inst)
 
+	_special_rig = SpecialVehicle3D.new()
+	_special_rig.name = "SpecialVisualRig"
+	_special_rig.visible = false
+	_body_pivot.add_child(_special_rig)
+
 	_label_anchor = Node3D.new()
 	_label_anchor.name = "LabelAnchor"
 	_label_anchor.position = Vector3(0.0, 1.0, 0.0)
@@ -161,6 +171,8 @@ func deactivate_to_pool() -> void:
 	is_departing = false
 	has_started_service = false
 	slot_index = -1
+	if _special_rig != null:
+		_special_rig.deactivate()
 	visible = false
 	set_process(false)
 
@@ -214,6 +226,12 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	var moved_sq: float = position.distance_squared_to(_prev_world_pos)
+	if _is_special_vehicle:
+		if _special_rig != null:
+			_special_rig.is_moving_queue = (moved_sq > 0.00000025)
+		if moved_sq > 0.00000025:
+			_prev_world_pos = position
+		return
 	if moved_sq > 0.00000025 and _wheel_radius > 0.01:
 		var moved_dist: float = sqrt(moved_sq)
 		_prev_world_pos = position
@@ -228,7 +246,54 @@ func _process(delta: float) -> void:
 		_body_bob_active = false
 
 
+func set_water_leak_visible(show: bool) -> void:
+	if _special_rig != null:
+		_special_rig.set_water_leak_visible(show)
+
+
 func _apply_vehicle_meshes(vid: String) -> void:
+	_is_special_vehicle = GameManager.is_special_vehicle(vid)
+	if _is_special_vehicle:
+		_body_mesh.visible = false
+		_glass_mesh.visible = false
+		_wheels_mm_inst.visible = false
+		_special_rig.setup_embedded(vid)
+
+		var sp_shadow_r: float = 0.72
+		match vid:
+			"V10":
+				sp_shadow_r = 0.44
+			"V09":
+				sp_shadow_r = 0.64
+			"V11":
+				sp_shadow_r = 0.68
+			"V08":
+				sp_shadow_r = 0.74
+		_shadow_mesh.visible = (vid != "V12")
+		if _shadow_mesh.visible:
+			_shadow_mesh.mesh = MeshFactory.get_shadow_disc(24, sp_shadow_r, 0.36)
+
+		var sp_label_h: float = 1.10
+		match vid:
+			"V08":
+				sp_label_h = 1.04
+			"V09":
+				sp_label_h = 1.38
+			"V10":
+				sp_label_h = 1.24
+			"V11":
+				sp_label_h = 0.96
+			"V12":
+				# Tepat di bawah lambung kapal (atas tepi atap tenda) agar tak terpotong HUD atas!
+				sp_label_h = -0.36
+		_label_anchor.position = Vector3(0.0, sp_label_h, 0.0)
+		return
+
+	_special_rig.deactivate()
+	_body_mesh.visible = true
+	_wheels_mm_inst.visible = true
+	_shadow_mesh.visible = true
+
 	_body_mesh.mesh = _build_body_mesh(vid)
 	var g_mesh: ArrayMesh = _build_glass_mesh(vid)
 	_glass_mesh.mesh = g_mesh

@@ -17,7 +17,9 @@ signal continue_to_shop_requested()
 signal next_day_requested()
 signal return_to_menu_requested()
 signal shop_visibility_changed(is_open: bool)
-signal special_vehicle_tapped()
+signal debug_spawn_requested(vehicle_id: String, start_stage: int)
+signal debug_infinite_time_changed(enabled: bool)
+signal debug_reset_normal_requested()
 
 
 class RollingDoorBackdrop:
@@ -172,17 +174,12 @@ var stage_idle_label: Label = null
 var workbench_frame: PanelContainer = null
 var workbench_subviewport: SubViewport = null
 var workbench_3d: Workbench3D = null
+var special_workbench_3d: SpecialWorkbench3D = null
 var stage_1: Stage1Bolts = null
 var stage_2: Stage2Patch = null
 var stage_3: Stage3Pump = null
 var special_overlay: SpecialMinigameOverlay = null
-var special_event_btn: Button = null
-var _special_patience_bar: ProgressBar = null
 var _special_minigame_active: bool = false
-var _special_btn_sb_fill: StyleBoxFlat = null
-var _saved_s1_visible: bool = false
-var _saved_s2_visible: bool = false
-var _saved_s3_visible: bool = false
 
 # Pooled HUD feedback (floating automotive comedy bubbles & floating texts)
 var _patience_cards: Array[PatienceBubble] = []
@@ -244,6 +241,13 @@ var ad_overlay_label: Label = null
 var error_screen: Control = null
 var error_msg_label: Label = null
 
+# Debug Mode Overlay (F1)
+var debug_panel: PanelContainer = null
+var _debug_inf_btn: Button = null
+var _debug_status_lbl: Label = null
+var _debug_infinite_active: bool = false
+var _last_debug_vehicle_id: String = "V04"
+
 var _modal_stack: Array[String] = []
 var _last_safe_rect: Rect2i = Rect2i()
 var _last_win_size: Vector2i = Vector2i()
@@ -263,9 +267,19 @@ func _ready() -> void:
 	_build_menus()
 	_build_modals()
 	_build_system_overlays()
+	_build_debug_panel()
 	_connect_signals()
 	_apply_safe_area_if_changed()
 	_sync_initial_state()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		if ke.pressed and not ke.echo and ke.keycode == KEY_F1:
+			toggle_debug_panel()
+			if get_viewport() != null:
+				get_viewport().set_input_as_handled()
 
 
 func _notification(what: int) -> void:
@@ -566,43 +580,6 @@ func _build_hud() -> void:
 		bar_holder.add_child(p_card)
 		_patience_cards.append(p_card)
 
-	# Tombol event kendaraan absurd melayang di atas area diorama (mudah ditekan di layar HP!)
-	special_event_btn = _make_button("EVENT SPESIAL!", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(168, 52), 14)
-	special_event_btn.name = "SpecialEventButton"
-	special_event_btn.size = Vector2(174.0, 52.0)
-	special_event_btn.add_theme_stylebox_override("normal", _make_card_style(Palette.UI_AMBER, Palette.UI_AMBER_DARK, 15, 2, 5, 6, 4))
-	special_event_btn.add_theme_stylebox_override("hover", _make_card_style(Palette.UI_AMBER.lightened(0.05), Palette.UI_AMBER_DARK, 15, 2, 5, 6, 4))
-	special_event_btn.add_theme_stylebox_override("pressed", _make_card_style(Palette.UI_AMBER.darkened(0.08), Palette.UI_AMBER_DARK, 15, 2, 2, 6, 1))
-	special_event_btn.visible = false
-	special_event_btn.pressed.connect(func() -> void:
-		if AudioManager != null:
-			AudioManager.play_sfx("ui_click")
-		special_vehicle_tapped.emit()
-	)
-	hud_root.add_child(special_event_btn)
-
-	_special_patience_bar = ProgressBar.new()
-	_special_patience_bar.name = "SpecialPatienceBar"
-	_special_patience_bar.show_percentage = false
-	_special_patience_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_special_patience_bar.anchor_left = 0.08
-	_special_patience_bar.anchor_right = 0.92
-	_special_patience_bar.anchor_top = 1.0
-	_special_patience_bar.anchor_bottom = 1.0
-	_special_patience_bar.offset_top = -12.0
-	_special_patience_bar.offset_bottom = -6.0
-	_special_patience_bar.max_value = 1.0
-	_special_patience_bar.value = 1.0
-	var sp_bg := StyleBoxFlat.new()
-	sp_bg.bg_color = Color("3E2718")
-	sp_bg.set_corner_radius_all(3)
-	_special_btn_sb_fill = StyleBoxFlat.new()
-	_special_btn_sb_fill.bg_color = Palette.UI_EMERALD
-	_special_btn_sb_fill.set_corner_radius_all(3)
-	_special_patience_bar.add_theme_stylebox_override("background", sp_bg)
-	_special_patience_bar.add_theme_stylebox_override("fill", _special_btn_sb_fill)
-	special_event_btn.add_child(_special_patience_bar)
-
 	# Pooled floating text labels
 	for f_i: int in 10:
 		var fl := Label.new()
@@ -846,6 +823,11 @@ func _build_hud() -> void:
 	workbench_3d.name = "Workbench3D"
 	sv.add_child(workbench_3d)
 
+	special_workbench_3d = SpecialWorkbench3D.new()
+	special_workbench_3d.name = "SpecialWorkbench3D"
+	special_workbench_3d.camera = workbench_3d.camera
+	sv.add_child(special_workbench_3d)
+
 	stage_1 = Stage1Bolts.new()
 	stage_1.name = "Stage1Bolts"
 	stage_1.workbench_3d = workbench_3d
@@ -868,6 +850,8 @@ func _build_hud() -> void:
 
 	special_overlay = SpecialMinigameOverlay.new()
 	special_overlay.name = "SpecialMinigameOverlay"
+	special_overlay.special_workbench_3d = special_workbench_3d
+	special_overlay.workbench_rect_control = workbench_frame
 	special_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage_stack.add_child(special_overlay)
 
@@ -1945,6 +1929,221 @@ func _build_system_overlays() -> void:
 	e_vb.add_child(e_new)
 
 
+func _make_debug_btn(txt: String, bg: Color, ink: Color, min_h: float = 34.0, fsz: int = 12) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.custom_minimum_size = Vector2(0.0, min_h)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", Palette.font_display())
+	b.add_theme_font_size_override("font_size", fsz)
+	b.add_theme_color_override("font_color", ink)
+	b.add_theme_color_override("font_hover_color", ink)
+	b.add_theme_color_override("font_pressed_color", ink)
+	var sb_n := _make_card_style(bg, bg.darkened(0.28), 9, 1, 3, 4, 0)
+	var sb_p := _make_card_style(bg.darkened(0.10), bg.darkened(0.32), 9, 1, 1, 4, 0)
+	b.add_theme_stylebox_override("normal", sb_n)
+	b.add_theme_stylebox_override("hover", _make_card_style(bg.lightened(0.05), bg.darkened(0.24), 9, 1, 3, 4, 0))
+	b.add_theme_stylebox_override("pressed", sb_p)
+	return b
+
+
+func _build_debug_panel() -> void:
+	debug_panel = PanelContainer.new()
+	debug_panel.name = "DebugPanel"
+	debug_panel.anchor_left = 0.025
+	debug_panel.anchor_right = 0.975
+	debug_panel.anchor_top = 0.072
+	debug_panel.anchor_bottom = 0.502
+	debug_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	debug_panel.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.18, 0.12, 0.08, 0.93)
+	sb.border_color = Palette.UI_AMBER
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(16)
+	sb.set_content_margin_all(10)
+	debug_panel.add_theme_stylebox_override("panel", sb)
+	system_layer.add_child(debug_panel)
+
+	var root_vb := VBoxContainer.new()
+	root_vb.add_theme_constant_override("separation", 6)
+	debug_panel.add_child(root_vb)
+
+	# Header
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 6)
+	root_vb.add_child(hdr)
+
+	var title_l := Label.new()
+	title_l.text = "DEBUG [F1]"
+	title_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_label(title_l, 16, Color("F8C668"), "display")
+	hdr.add_child(title_l)
+
+	_debug_inf_btn = _make_debug_btn("∞ Waktu: ON", Palette.UI_EMERALD, Palette.FLOUR_WHITE, 32.0, 12)
+	_debug_inf_btn.custom_minimum_size = Vector2(118.0, 32.0)
+	_debug_inf_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_debug_inf_btn.pressed.connect(func() -> void:
+		set_debug_infinite_time(not _debug_infinite_active)
+		debug_infinite_time_changed.emit(_debug_infinite_active)
+	)
+	hdr.add_child(_debug_inf_btn)
+
+	var norm_btn := _make_debug_btn("Normal", Palette.UI_CORAL, Palette.FLOUR_WHITE, 32.0, 12)
+	norm_btn.custom_minimum_size = Vector2(76.0, 32.0)
+	norm_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	norm_btn.pressed.connect(func() -> void:
+		set_debug_infinite_time(false)
+		debug_panel.visible = false
+		debug_reset_normal_requested.emit()
+	)
+	hdr.add_child(norm_btn)
+
+	var close_btn := _make_debug_btn("Tutup", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, 32.0, 12)
+	close_btn.custom_minimum_size = Vector2(66.0, 32.0)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	close_btn.pressed.connect(func() -> void: debug_panel.visible = false)
+	hdr.add_child(close_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vb.add_child(scroll)
+
+	var list_vb := VBoxContainer.new()
+	list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_vb.add_theme_constant_override("separation", 6)
+	scroll.add_child(list_vb)
+
+	# Quick stage jump for current regular vehicle
+	var st_lbl := Label.new()
+	st_lbl.text = "Lompat Tahap Reguler (kendaraan terakhir):"
+	_style_label(st_lbl, 11, Color("DEC3A4"), "bold")
+	list_vb.add_child(st_lbl)
+
+	var st_hb := HBoxContainer.new()
+	st_hb.add_theme_constant_override("separation", 6)
+	list_vb.add_child(st_hb)
+	for pair: Array in [[1, "1. Baut"], [2, "2. Tambal"], [3, "3. Pompa"]]:
+		var s_idx: int = int(pair[0])
+		var sb_btn := _make_debug_btn(str(pair[1]), Palette.UI_AMBER, Palette.UI_ESPRESSO, 30.0, 12)
+		sb_btn.pressed.connect(func() -> void:
+			_debug_set_status("Reguler %s → Tahap %d" % [_last_debug_vehicle_id, s_idx])
+			debug_spawn_requested.emit(_last_debug_vehicle_id, s_idx)
+		)
+		st_hb.add_child(sb_btn)
+
+	# Special absurd vehicles (2 minigames each!)
+	var sp_lbl := Label.new()
+	sp_lbl.text = "Kendaraan Spesial (2 minigame / kendaraan):"
+	_style_label(sp_lbl, 11, Color("F8C668"), "bold")
+	list_vb.add_child(sp_lbl)
+
+	var specials: Array[Array] = [
+		["V08", "V08 Kereta", "1/2 Paku", "2/2 Uap"],
+		["V09", "V09 Heli", "1/2 Baut", "2/2 Ekor"],
+		["V10", "V10 Drone", "1/2 Lakban", "2/2 COD"],
+		["V11", "V11 Pesawat", "1/2 Engkol", "2/2 Gas"],
+		["V12", "V12 Kapal", "1/2 Sumbat", "2/2 Kuras"],
+	]
+	for sp: Array in specials:
+		var vid: String = str(sp[0])
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		list_vb.add_child(row)
+
+		var nm := Label.new()
+		nm.text = str(sp[1])
+		nm.custom_minimum_size = Vector2(108.0, 0.0)
+		_style_label(nm, 12, Palette.FLOUR_WHITE, "bold")
+		row.add_child(nm)
+
+		var b1 := _make_debug_btn(str(sp[2]), Palette.UI_EMERALD, Palette.FLOUR_WHITE, 30.0, 12)
+		b1.pressed.connect(func() -> void:
+			_debug_set_status("%s → %s" % [vid, str(sp[2])])
+			debug_spawn_requested.emit(vid, 1)
+		)
+		row.add_child(b1)
+
+		var b2 := _make_debug_btn(str(sp[3]), Palette.TENT_BLUE, Palette.FLOUR_WHITE, 30.0, 12)
+		b2.pressed.connect(func() -> void:
+			_debug_set_status("%s → %s" % [vid, str(sp[3])])
+			debug_spawn_requested.emit(vid, 2)
+		)
+		row.add_child(b2)
+
+	# Regular vehicles
+	var reg_lbl := Label.new()
+	reg_lbl.text = "Kendaraan Reguler:"
+	_style_label(reg_lbl, 11, Color("DEC3A4"), "bold")
+	list_vb.add_child(reg_lbl)
+
+	var reg_grid := GridContainer.new()
+	reg_grid.columns = 2
+	reg_grid.add_theme_constant_override("h_separation", 6)
+	reg_grid.add_theme_constant_override("v_separation", 5)
+	list_vb.add_child(reg_grid)
+
+	var regulars: Array[Array] = [
+		["V01", "V01 Sepeda (Tambal)"],
+		["V02", "V02 Matic (2 Baut)"],
+		["V03", "V03 Bebek (3 Baut)"],
+		["V04", "V04 Sedan (4 Baut)"],
+		["V05", "V05 Angkot (5 Baut)"],
+		["V06", "V06 Truk (6 Baut)"],
+		["V07", "V07 VIP (4 Baut)"],
+	]
+	for rg: Array in regulars:
+		var vid: String = str(rg[0])
+		var rb := _make_debug_btn(str(rg[1]), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, 30.0, 12)
+		rb.pressed.connect(func() -> void:
+			_last_debug_vehicle_id = vid
+			_debug_set_status("Spawn %s" % str(rg[1]))
+			debug_spawn_requested.emit(vid, 0)
+		)
+		reg_grid.add_child(rb)
+
+	_debug_status_lbl = Label.new()
+	_debug_status_lbl.text = "Tekan F1 lagi untuk sembunyikan panel saat bermain."
+	_debug_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(_debug_status_lbl, 10, Color("DEC3A4"), "medium")
+	root_vb.add_child(_debug_status_lbl)
+
+
+func toggle_debug_panel() -> void:
+	if debug_panel == null:
+		return
+	var opening: bool = not debug_panel.visible
+	debug_panel.visible = opening
+	if opening:
+		debug_panel.move_to_front()
+		if not _debug_infinite_active:
+			set_debug_infinite_time(true)
+			debug_infinite_time_changed.emit(true)
+
+
+func set_debug_infinite_time(enabled: bool) -> void:
+	_debug_infinite_active = enabled
+	if _debug_inf_btn != null:
+		_debug_inf_btn.text = "∞ Waktu: ON" if enabled else "∞ Waktu: OFF"
+		var bg: Color = Palette.UI_EMERALD if enabled else Palette.UI_SAND_BTN
+		var ink: Color = Palette.FLOUR_WHITE if enabled else Palette.UI_ESPRESSO
+		_debug_inf_btn.add_theme_color_override("font_color", ink)
+		_debug_inf_btn.add_theme_color_override("font_hover_color", ink)
+		_debug_inf_btn.add_theme_color_override("font_pressed_color", ink)
+		_debug_inf_btn.add_theme_stylebox_override("normal", _make_card_style(bg, bg.darkened(0.28), 9, 1, 3, 4, 0))
+	_last_timer_sec = -1
+	if timer_label != null and enabled:
+		timer_label.text = "∞"
+		timer_label.add_theme_color_override("font_color", Palette.UI_EMERALD_DARK)
+
+
+func _debug_set_status(msg: String) -> void:
+	if _debug_status_lbl != null:
+		_debug_status_lbl.text = msg
+
+
 func _connect_signals() -> void:
 	if get_viewport() != null and not get_viewport().size_changed.is_connected(_apply_safe_area_if_changed):
 		get_viewport().size_changed.connect(_apply_safe_area_if_changed)
@@ -2005,14 +2204,25 @@ func _sync_workbench_viewport_state() -> void:
 		return
 	var hud_visible: bool = hud_root != null and hud_root.visible
 	var blocked_by_modal: bool = not _modal_stack.is_empty()
-	if not hud_visible or blocked_by_modal or _special_minigame_active:
+	if not hud_visible or blocked_by_modal:
 		workbench_subviewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		workbench_3d.set_process(false)
+		if special_workbench_3d != null:
+			special_workbench_3d.set_process(false)
+	elif _special_minigame_active:
+		workbench_subviewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+		workbench_3d.set_process(false)
+		if special_workbench_3d != null:
+			special_workbench_3d.set_process(true)
 	elif _last_stage_idx >= 1 and _last_stage_idx <= 3:
 		workbench_subviewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 		workbench_3d.set_process(true)
+		if special_workbench_3d != null:
+			special_workbench_3d.set_process(false)
 	else:
 		workbench_3d.set_process(false)
+		if special_workbench_3d != null:
+			special_workbench_3d.set_process(false)
 		workbench_subviewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -2151,67 +2361,30 @@ func hide_all_patience_bars() -> void:
 	for card: PatienceBubble in _patience_cards:
 		if card != null:
 			card.visible = false
-	if special_event_btn != null:
-		special_event_btn.visible = false
 
 
 func set_special_minigame_active(active: bool, cfg: Dictionary = {}) -> void:
-	if active == _special_minigame_active:
-		return
 	_special_minigame_active = active
 	if active:
-		_saved_s1_visible = stage_1.visible
-		_saved_s2_visible = stage_2.visible
-		_saved_s3_visible = stage_3.visible
-		stage_1.visible = false
-		stage_2.visible = false
-		stage_2.set_process(false)
-		stage_3.reset_hold_state()
-		stage_3.visible = false
-		stage_3.set_process(false)
+		stage_1.deactivate()
+		stage_2.deactivate()
+		stage_3.deactivate()
 		if workbench_frame != null:
-			workbench_frame.visible = false
-		if special_event_btn != null:
-			special_event_btn.visible = false
+			workbench_frame.visible = true
+		if workbench_3d != null:
+			workbench_3d.set_active_stage_3d(0)
+			if special_workbench_3d != null:
+				special_workbench_3d.camera = workbench_3d.camera
 		if special_overlay != null:
 			special_overlay.setup(cfg)
 	else:
 		if special_overlay != null:
 			special_overlay.deactivate()
+		if special_workbench_3d != null:
+			special_workbench_3d.hide_all()
 		if workbench_frame != null:
 			workbench_frame.visible = true
-		stage_1.visible = _saved_s1_visible
-		stage_2.visible = _saved_s2_visible
-		stage_2.set_process(_saved_s2_visible)
-		stage_3.visible = _saved_s3_visible
-		stage_3.set_process(_saved_s3_visible)
 	_sync_workbench_viewport_state()
-
-
-func update_special_event_button(sp: SpecialVehicle3D, camera: Camera3D, time_sec: float) -> void:
-	if special_event_btn == null:
-		return
-	if sp == null or not sp.is_active or sp.is_departing or sp.is_serving or not hud_root.visible or camera == null:
-		if special_event_btn.visible:
-			special_event_btn.visible = false
-		return
-
-	var callout: String = str(sp.config.get("callout", "EVENT SPESIAL!"))
-	if special_event_btn.text != callout:
-		special_event_btn.text = callout
-	var ratio: float = sp.get_patience_ratio()
-	if _special_patience_bar != null:
-		_special_patience_bar.value = ratio
-		_special_btn_sb_fill.bg_color = Palette.UI_CORAL if ratio <= 0.30 else (Palette.UI_AMBER if ratio <= 0.60 else Palette.UI_EMERALD)
-
-	var vp_w: float = get_viewport().get_visible_rect().size.x if get_viewport() != null else 540.0
-	var proj: Vector2 = camera.unproject_position(sp.get_badge_world_pos())
-	var bob_y: float = 0.0 if (GameManager != null and GameManager.is_reduced_motion()) else sin(time_sec * 8.0) * 3.5
-	var bx: float = clampf(proj.x - special_event_btn.size.x * 0.5, 8.0, maxf(8.0, vp_w - special_event_btn.size.x - 8.0))
-	var by: float = clampf(proj.y - 26.0 + bob_y, 128.0, 424.0)
-	special_event_btn.position = Vector2(roundf(bx), roundf(by))
-	if not special_event_btn.visible:
-		special_event_btn.visible = true
 
 
 func show_main_menu() -> void:
@@ -2416,6 +2589,11 @@ func _confirm_quit_app() -> void:
 # --- HUD State Updates ---
 
 func update_shift_timer(seconds_left: float) -> void:
+	if _debug_infinite_active:
+		if timer_label != null and timer_label.text != "∞":
+			timer_label.text = "∞"
+			timer_label.add_theme_color_override("font_color", Palette.UI_EMERALD_DARK)
+		return
 	var sec_int: int = maxi(0, int(ceil(seconds_left)))
 	if sec_int == _last_timer_sec:
 		return
@@ -2474,7 +2652,8 @@ func update_patience_bars(vehicles: Array[Vehicle3D], camera: Camera3D, time_sec
 		var qx: float = roundf(screen_pos.x * 2.0) * 0.5
 		var qy: float = roundf(screen_pos.y * 2.0) * 0.5
 		var clamped_x: float = clampf(qx - card.size.x * 0.5, 4.0, maxf(4.0, vp_w - card.size.x - 4.0))
-		var target_pos := Vector2(clamped_x, qy - 16.0)
+		var clamped_y: float = clampf(qy - 16.0, 68.0, 470.0)
+		var target_pos := Vector2(clamped_x, clamped_y)
 		if not card.visible:
 			card.visible = true
 		if not card.position.is_equal_approx(target_pos):

@@ -10,10 +10,6 @@ const TURBO_COOLDOWN_SEC: float = 30.0
 const OVERTIME_BONUS_SEC: float = 20.0
 const QUEUE_ADVANCE_PATIENCE_BONUS_RATIO: float = 0.15
 const SERVICE_START_PATIENCE_BONUS_RATIO: float = 0.30
-const SPECIAL_FIRST_SPAWN_MIN_SEC: float = 11.0
-const SPECIAL_FIRST_SPAWN_MAX_SEC: float = 14.0
-const SPECIAL_NEXT_SPAWN_MIN_SEC: float = 18.0
-const SPECIAL_NEXT_SPAWN_MAX_SEC: float = 25.0
 
 var workshop: WorkshopScene3D = null
 var ui: UIManager = null
@@ -32,9 +28,7 @@ var _warmup_done: bool = false
 var _rng := RandomNumberGenerator.new()
 var _lost_indices: Array[int] = []
 var _cached_wait_mult: float = 1.0
-var _special_spawn_timer: float = 12.0
-var _special_bag: Array[String] = []
-var _special_in_minigame: bool = false
+var _debug_infinite_time: bool = false
 
 
 func _ready() -> void:
@@ -84,6 +78,7 @@ func _run_startup_warmup() -> void:
 		AudioManager.set_music_mode("menu", true)
 		AudioManager.start_music()
 	SpecialVehicle3D.prewarm_all()
+	SpecialWorkbench3D.prewarm_all()
 	workshop.finish_shader_warmup()
 	workshop.set_rolling_door_closed(true, true)
 	ui.show_loading_curtain(false)
@@ -121,9 +116,13 @@ func _connect_signals() -> void:
 	ui.stage_3.overpressure_exploded.connect(_on_stage3_exploded)
 	ui.stage_3.pump_stroke.connect(_on_stage3_pump_stroke)
 
-	ui.special_vehicle_tapped.connect(_on_special_vehicle_tapped)
+	ui.special_overlay.substage_completed.connect(_on_special_substage_completed)
 	ui.special_overlay.minigame_completed.connect(_on_special_minigame_completed)
-	ui.special_overlay.minigame_failed.connect(_on_special_minigame_failed)
+	ui.special_overlay.mistake_occurred.connect(_on_special_mistake_occurred)
+
+	ui.debug_spawn_requested.connect(_on_debug_spawn_requested)
+	ui.debug_infinite_time_changed.connect(_on_debug_infinite_time_changed)
+	ui.debug_reset_normal_requested.connect(_on_debug_reset_normal_requested)
 
 	if AdsManager != null:
 		AdsManager.rewarded_ad_completed.connect(_on_rewarded_ad_completed)
@@ -144,11 +143,8 @@ func start_new_shift() -> void:
 	_awaiting_end_prompt = false
 	_awaiting_interstitial = false
 	_music_rush_active = false
-	_special_in_minigame = false
-	_special_spawn_timer = _rng.randf_range(SPECIAL_FIRST_SPAWN_MIN_SEC, SPECIAL_FIRST_SPAWN_MAX_SEC)
 	if ui != null:
 		ui.set_special_minigame_active(false)
-	workshop.clear_special_vehicle()
 
 	GameManager.start_shift()
 	_cached_wait_mult = GameManager.get_waiting_patience_rate_multiplier()
@@ -178,10 +174,14 @@ func _process(delta: float) -> void:
 		return
 
 	_elapsed_shift_time += delta
-
-	# Saat memainkan spesial minigame absurd, timer shift & kesabaran antrean jalan dijeda santai!
-	if _special_in_minigame:
+	if _debug_infinite_time:
+		ui.update_shift_timer(_shift_time_left)
+		if _turbo_cooldown > 0.0:
+			_turbo_cooldown = maxf(0.0, _turbo_cooldown - delta)
+		ui.update_turbo_button(_turbo_cooldown, AdsManager.is_busy())
 		ui.update_patience_bars(_queue, workshop.camera_rig.camera, _elapsed_shift_time)
+		if ui.stage_3.visible:
+			workshop.update_mechanic_pump(ui.stage_3.get_psi_norm(), ui.stage_3.is_actively_pumping())
 		return
 
 	_shift_time_left = maxf(0.0, _shift_time_left - delta)
@@ -197,14 +197,11 @@ func _process(delta: float) -> void:
 		_turbo_cooldown = maxf(0.0, _turbo_cooldown - delta)
 	ui.update_turbo_button(_turbo_cooldown, AdsManager.is_busy())
 
-	# Spawner kendaraan berdasarkan interval harian (GDD §3.2)
+	# Spawner kendaraan terpadu (V01..V12) berdasarkan interval harian
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
 		_spawn_timer = GameManager.get_spawn_interval()
 		_try_spawn_vehicle()
-
-	# Spawner event kendaraan absurd spesial (V08..V12) sesekali untuk komedi & bonus besar!
-	_update_special_vehicle_event(delta)
 
 	# Kurangi kesabaran seluruh kendaraan di antrean (tanpa alokasi Array tiap frame)
 	_lost_indices.clear()
@@ -223,7 +220,6 @@ func _process(delta: float) -> void:
 			return
 
 	ui.update_patience_bars(_queue, workshop.camera_rig.camera, _elapsed_shift_time)
-	ui.update_special_event_button(workshop.special_vehicle, workshop.camera_rig.camera, _elapsed_shift_time)
 
 	if ui.stage_3.visible:
 		workshop.update_mechanic_pump(ui.stage_3.get_psi_norm(), ui.stage_3.is_actively_pumping())
@@ -233,7 +229,14 @@ func _process(delta: float) -> void:
 		_handle_shift_timer_expired()
 
 
-func _try_spawn_vehicle() -> bool:
+func _has_ship_in_queue() -> bool:
+	for v: Vehicle3D in _queue:
+		if v != null and v.vehicle_id == "V12":
+			return true
+	return false
+
+
+func _try_spawn_vehicle(forced_vehicle_id: String = "") -> bool:
 	var free_slot: int = -1
 	for i: int in MAX_SLOTS:
 		if _queue[i] == null:
@@ -242,14 +245,31 @@ func _try_spawn_vehicle() -> bool:
 	if free_slot == -1:
 		return false
 
-	var cfg: Dictionary = GameManager.pick_random_vehicle_for_day(GameManager.get_current_day(), _rng)
+	var cfg: Dictionary
+	if not forced_vehicle_id.is_empty():
+		cfg = GameManager.get_vehicle_config(forced_vehicle_id)
+	else:
+		var excluded: Array[String] = []
+		if _has_ship_in_queue():
+			excluded.append("V12")
+		cfg = GameManager.pick_random_vehicle_for_day(GameManager.get_current_day(), _rng, excluded)
 	var v: Vehicle3D = workshop.acquire_vehicle(cfg)
 	if v == null:
 		return false
 
 	_queue[free_slot] = v
 	v.slot_index = free_slot
-	v.move_to_world_pos(WorkshopScene3D.SLOT_POSITIONS[free_slot], 0.50)
+	if v.vehicle_id == "V12":
+		# Kapal laut tetap berlayar di sungai belakang toko meski ikut slot antrean!
+		v.move_to_world_pos(workshop.get_river_ship_rest_pos(), 0.90)
+	else:
+		v.move_to_world_pos(WorkshopScene3D.SLOT_POSITIONS[free_slot], 0.50)
+
+	if GameManager.is_special_vehicle(v.vehicle_id):
+		var arr_sfx: String = str(cfg.get("sfx_arrive", ""))
+		if not arr_sfx.is_empty() and AudioManager != null:
+			AudioManager.play_sfx(arr_sfx, 1.0, -4.0)
+		ui.spawn_floating_text(str(cfg.get("title_1", "SPESIAL!")), v.get_label_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD)
 
 	if free_slot == 0:
 		_begin_work_on_slot1()
@@ -270,12 +290,19 @@ func _apply_patience_bonus(v: Vehicle3D, ratio: float, popup_text: String, pop_i
 func _begin_work_on_slot1() -> void:
 	var v: Vehicle3D = _queue[0]
 	if v == null:
+		ui.set_special_minigame_active(false)
 		ui.set_active_stage(0)
 		workshop.set_mechanic_working(false)
 		return
 	if not v.has_started_service:
 		v.has_started_service = true
 		_apply_patience_bonus(v, SERVICE_START_PATIENCE_BONUS_RATIO, "+30% Sabar!", 0.35)
+	if GameManager.is_special_vehicle(v.vehicle_id):
+		v.is_working_stage = 1
+		workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.BOLTS, v.vehicle_id)
+		ui.set_special_minigame_active(true, v.config)
+		return
+	ui.set_special_minigame_active(false)
 	if v.vehicle_id == "V01":
 		# Sepeda Onthel langsung masuk Tahap 2 (GDD §2.2 & §3.1)
 		v.is_working_stage = 2
@@ -301,7 +328,10 @@ func _compact_queue_and_advance(force_resume_slot1: bool = false) -> void:
 			_queue[i] = v
 			v.slot_index = i
 			if prev_slot != i:
-				v.move_to_world_pos(WorkshopScene3D.SLOT_POSITIONS[i], 0.36)
+				if v.vehicle_id != "V12":
+					v.move_to_world_pos(WorkshopScene3D.SLOT_POSITIONS[i], 0.36)
+				else:
+					v.play_squash_pop(0.32)
 				# Maju antrean (masih menunggu, i > 0): +15% sabar.
 				# Jika masuk Slot 1 (i == 0 / mulai dilayani), cukup +30% di _begin_work_on_slot1 (bukan 45%).
 				if prev_slot > i and i > 0:
@@ -313,6 +343,7 @@ func _compact_queue_and_advance(force_resume_slot1: bool = false) -> void:
 		if force_resume_slot1 or not _queue[0].has_started_service:
 			_begin_work_on_slot1()
 	else:
+		ui.set_special_minigame_active(false)
 		ui.set_active_stage(0)
 		workshop.set_mechanic_working(false)
 
@@ -330,8 +361,11 @@ func _complete_vehicle_at_slot(slot_idx: int, force_perfect: bool = false) -> vo
 	var label_txt: String = "+%s%s" % [GameManager.format_rp(earned), " ★PERFECT!" if is_perfect else ""]
 	ui.spawn_floating_text(label_txt, v.get_label_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD if is_perfect else Color("2E8B57"))
 
+	if v.vehicle_id == "V12":
+		v.set_water_leak_visible(false)
 	v.play_squash_pop(1.0)
-	v.move_to_world_pos(WorkshopScene3D.EXIT_LEAVE_POS, 0.55, func() -> void: v.deactivate_to_pool())
+	var exit_pos: Vector3 = workshop.get_river_ship_exit_pos() if v.vehicle_id == "V12" else WorkshopScene3D.EXIT_LEAVE_POS
+	v.move_to_world_pos(exit_pos, 0.85 if v.vehicle_id == "V12" else 0.55, func() -> void: v.deactivate_to_pool())
 
 
 func _handle_impatient_vehicles(lost_indices: Array[int]) -> void:
@@ -349,9 +383,11 @@ func _handle_impatient_vehicles(lost_indices: Array[int]) -> void:
 		v.is_departing = true
 		v.play_angry_shake()
 		if AudioManager != null:
-			AudioManager.play_sfx("horn_angry")
+			var ang_sfx: String = str(v.config.get("sfx_depart", "horn_angry")) if GameManager.is_special_vehicle(v.vehicle_id) else "horn_angry"
+			AudioManager.play_sfx(ang_sfx, 0.85)
 		ui.spawn_floating_text("KABUR! -1 ♥", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
-		v.move_to_world_pos(WorkshopScene3D.EXIT_LEAVE_POS, 0.48, func() -> void: v.deactivate_to_pool())
+		var exit_pos: Vector3 = workshop.get_river_ship_exit_pos() if v.vehicle_id == "V12" else WorkshopScene3D.EXIT_LEAVE_POS
+		v.move_to_world_pos(exit_pos, 0.72 if v.vehicle_id == "V12" else 0.48, func() -> void: v.deactivate_to_pool())
 
 		var rep_left: int = GameManager.lose_reputation(1)
 		if rep_left <= 0:
@@ -359,12 +395,14 @@ func _handle_impatient_vehicles(lost_indices: Array[int]) -> void:
 			return
 
 	if slot1_lost:
+		ui.set_special_minigame_active(false)
 		ui.set_active_stage(0)
 		workshop.trigger_mechanic_mistake()
 	_compact_queue_and_advance()
 
 
 func _handle_reputation_depleted() -> void:
+	ui.set_special_minigame_active(false)
 	ui.set_active_stage(0)
 	workshop.set_mechanic_working(false)
 	if not _revive_used:
@@ -381,6 +419,7 @@ func _handle_shift_timer_expired() -> void:
 	if not _overtime_used:
 		_awaiting_end_prompt = true
 		ui.stage_3.reset_hold_state()
+		ui.special_overlay.reset_hold_state()
 		GameManager.push_pause_reason("modal")
 		if AudioManager != null:
 			AudioManager.set_music_mode("ducked")
@@ -392,9 +431,7 @@ func _handle_shift_timer_expired() -> void:
 func _end_shift(is_bankrupt: bool) -> void:
 	_awaiting_end_prompt = false
 	_music_rush_active = false
-	_special_in_minigame = false
 	ui.set_special_minigame_active(false)
-	workshop.clear_special_vehicle()
 	ui.set_active_stage(0)
 	workshop.reset_mechanic_to_idle()
 	workshop.set_rolling_door_closed(true, false)
@@ -502,6 +539,7 @@ func _on_pause_requested() -> void:
 			_on_return_to_menu()
 		return
 	ui.stage_3.reset_hold_state()
+	ui.special_overlay.reset_hold_state()
 	GameManager.push_pause_reason("pause_menu")
 	if AudioManager != null:
 		AudioManager.set_music_mode("ducked")
@@ -516,15 +554,16 @@ func _on_resume_requested() -> void:
 
 
 func _on_return_to_menu() -> void:
-	_special_in_minigame = false
 	ui.set_special_minigame_active(false)
-	workshop.clear_special_vehicle()
 	_clear_all_queued_vehicles()
 	workshop.reset_mechanic_to_idle()
 	workshop.set_rolling_door_closed(true, false)
 	_awaiting_end_prompt = false
 	_awaiting_interstitial = false
 	_music_rush_active = false
+	_debug_infinite_time = false
+	if ui != null:
+		ui.set_debug_infinite_time(false)
 	GameManager.is_shift_active = false
 	GameManager.clear_pause_reasons()
 	SaveManager.save_now()
@@ -550,12 +589,13 @@ func _has_any_queued_vehicle() -> bool:
 
 
 func _on_turbo_requested() -> void:
-	if not GameManager.is_shift_active or _special_in_minigame or _turbo_cooldown > 0.0 or AdsManager.is_busy():
+	if not GameManager.is_shift_active or _turbo_cooldown > 0.0 or AdsManager.is_busy():
 		return
 	if not _has_any_queued_vehicle():
 		ui.spawn_floating_text("ANTREAN KOSONG!", WorkshopScene3D.SLOT_POSITIONS[0] + Vector3(0.0, 0.8, 0.0), workshop.camera_rig.camera, Palette.CARAMEL)
 		return
 	ui.stage_3.reset_hold_state()
+	ui.special_overlay.reset_hold_state()
 	GameManager.push_pause_reason("ad")
 	AdsManager.show_rewarded("turbo")
 
@@ -596,6 +636,7 @@ func _on_rewarded_ad_completed(reward_type: String) -> void:
 				if AudioManager != null:
 					AudioManager.play_sfx("cash_register")
 				workshop.trigger_mechanic_celebrate()
+			ui.set_special_minigame_active(false)
 			ui.set_active_stage(0)
 			workshop.set_mechanic_working(false)
 			ui.update_turbo_button(_turbo_cooldown, false)
@@ -657,97 +698,99 @@ func _on_interstitial_closed() -> void:
 	ui.open_shop(true)
 
 
-# --- Special Absurd Vehicle Events (V08..V12) ---
+# --- Special Absurd Vehicle 2-Stage Callbacks (V08..V12 dalam antrean biasa) ---
 
-func _refill_special_bag() -> void:
-	_special_bag = ["V08", "V09", "V10", "V11", "V12"]
-	for i: int in range(_special_bag.size() - 1, 0, -1):
-		var j: int = _rng.randi_range(0, i)
-		var tmp: String = _special_bag[i]
-		_special_bag[i] = _special_bag[j]
-		_special_bag[j] = tmp
-
-
-func _pick_next_special_id() -> String:
-	if _special_bag.is_empty():
-		_refill_special_bag()
-	return _special_bag.pop_back()
-
-
-func _update_special_vehicle_event(delta: float) -> void:
-	var sp: SpecialVehicle3D = workshop.special_vehicle
-	if sp == null:
+func _on_special_substage_completed(_vid: String, stage_num: int) -> void:
+	var v: Vehicle3D = _queue[0]
+	if v == null or not GameManager.is_shift_active:
 		return
-	if sp.is_busy():
-		if sp.is_active and not sp.is_serving and not sp.is_departing:
-			sp.patience_remaining = maxf(0.0, sp.patience_remaining - delta)
-			if sp.patience_remaining <= 0.0:
-				var dep_sfx: String = str(sp.config.get("sfx_depart", "horn_angry"))
-				if AudioManager != null:
-					AudioManager.play_sfx(dep_sfx, 0.9, -4.0)
-				ui.spawn_floating_text("CABUT!", sp.get_badge_world_pos(), workshop.camera_rig.camera, Palette.UI_CORAL)
-				sp.begin_depart(false)
-				_special_spawn_timer = _rng.randf_range(SPECIAL_NEXT_SPAWN_MIN_SEC, SPECIAL_NEXT_SPAWN_MAX_SEC)
-		return
-
-	_special_spawn_timer -= delta
-	if _special_spawn_timer <= 0.0 and _shift_time_left > 10.0:
-		spawn_special_event_now(_pick_next_special_id())
+	v.is_working_stage = stage_num + 1
+	v.play_squash_pop(0.75)
+	if v.vehicle_id == "V12":
+		v.set_water_leak_visible(false)
+	workshop.trigger_mechanic_patch_slam(true)
+	workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP if v.vehicle_id in ["V11", "V12"] else WorkshopScene3D.MechanicStage.PATCH, v.vehicle_id)
+	ui.spawn_floating_text("TAHAP 1 BERES!", v.get_label_world_pos(), workshop.camera_rig.camera, Palette.UI_EMERALD)
 
 
-func spawn_special_event_now(special_id: String = "") -> SpecialVehicle3D:
-	if workshop == null or workshop.special_vehicle == null:
-		return null
-	var sid: String = special_id if not special_id.is_empty() else _pick_next_special_id()
-	var cfg: Dictionary = GameManager.get_special_vehicle_config(sid)
-	if cfg.is_empty():
-		return null
-	var sp: SpecialVehicle3D = workshop.spawn_special_vehicle(cfg)
-	if sp != null:
-		var arr_sfx: String = str(cfg.get("sfx_arrive", "horn_angry"))
-		if AudioManager != null:
-			AudioManager.play_sfx(arr_sfx)
-		ui.spawn_floating_text(str(cfg.get("callout", "EVENT SPESIAL!")), sp.get_badge_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD)
-		ui.update_special_event_button(sp, workshop.camera_rig.camera, _elapsed_shift_time)
-	return sp
-
-
-func _on_special_vehicle_tapped() -> void:
-	if not GameManager.is_shift_active or _special_in_minigame:
-		return
-	var sp: SpecialVehicle3D = workshop.special_vehicle
-	if sp == null or not sp.is_active or sp.is_departing:
-		return
-	sp.is_serving = true
-	_special_in_minigame = true
-	ui.set_special_minigame_active(true, sp.config)
+func _on_special_mistake_occurred(_vid: String, label: String) -> void:
+	workshop.camera_rig.trigger_micro_shake(0.35)
+	workshop.trigger_mechanic_mistake()
+	var v: Vehicle3D = _queue[0]
+	if v != null:
+		ui.spawn_floating_text(label, v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
 
 
 func _on_special_minigame_completed(_vid: String, perfect_bonus: bool) -> void:
-	var sp: SpecialVehicle3D = workshop.special_vehicle
-	_special_in_minigame = false
-	ui.set_special_minigame_active(false)
-	if sp != null:
-		var earned: int = GameManager.record_special_completed(sp.config, perfect_bonus)
-		var label_txt: String = "SPESIAL +%s%s" % [GameManager.format_rp(earned), " ★PERFECT!" if perfect_bonus else ""]
-		ui.spawn_floating_text(label_txt, sp.get_badge_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD)
-		workshop.trigger_special_complete_fx(sp.get_badge_world_pos())
-		var dep_sfx: String = str(sp.config.get("sfx_depart", "cash_register"))
-		if AudioManager != null:
-			AudioManager.play_sfx("cash_register")
+	var v: Vehicle3D = _queue[0]
+	if v == null or not GameManager.is_shift_active:
+		return
+	v.stage2_perfect = perfect_bonus
+	var dep_sfx: String = str(v.config.get("sfx_depart", "cash_register"))
+	if AudioManager != null:
+		AudioManager.play_sfx("cash_register")
+		if not dep_sfx.is_empty():
 			AudioManager.play_sfx(dep_sfx, 1.08, -3.5)
-		sp.begin_depart(true)
-	_special_spawn_timer = _rng.randf_range(SPECIAL_NEXT_SPAWN_MIN_SEC, SPECIAL_NEXT_SPAWN_MAX_SEC)
-
-
-func _on_special_minigame_failed(_vid: String) -> void:
-	var sp: SpecialVehicle3D = workshop.special_vehicle
-	_special_in_minigame = false
+	workshop.trigger_mechanic_celebrate()
 	ui.set_special_minigame_active(false)
-	if sp != null:
-		ui.spawn_floating_text("KABUR DEH!", sp.get_badge_world_pos(), workshop.camera_rig.camera, Palette.UI_CORAL)
-		var dep_sfx: String = str(sp.config.get("sfx_depart", "horn_angry"))
-		if AudioManager != null:
-			AudioManager.play_sfx(dep_sfx, 0.82, -3.5)
-		sp.begin_depart(false)
-	_special_spawn_timer = _rng.randf_range(SPECIAL_NEXT_SPAWN_MIN_SEC, SPECIAL_NEXT_SPAWN_MAX_SEC)
+	_complete_vehicle_at_slot(0, perfect_bonus)
+	_compact_queue_and_advance()
+
+
+# --- Debug Mode Handlers (F1) ---
+
+func _on_debug_infinite_time_changed(enabled: bool) -> void:
+	_debug_infinite_time = enabled
+	if ui != null:
+		ui.update_shift_timer(_shift_time_left)
+
+
+func _on_debug_reset_normal_requested() -> void:
+	_debug_infinite_time = false
+	_spawn_timer = minf(_spawn_timer, 1.0)
+	if GameManager.is_shift_active:
+		_shift_time_left = maxf(_shift_time_left, 20.0)
+		ui.update_shift_timer(_shift_time_left)
+
+
+func _on_debug_spawn_requested(vehicle_id: String, start_stage: int) -> void:
+	_debug_infinite_time = true
+	if not GameManager.is_shift_active:
+		start_new_shift()
+		_debug_infinite_time = true
+	ui.close_all_modals()
+	ui.set_debug_infinite_time(true)
+	ui.set_special_minigame_active(false)
+	_clear_all_queued_vehicles()
+	_spawn_timer = 9999.0
+
+	var ok: bool = _try_spawn_vehicle(vehicle_id)
+	if not ok or _queue[0] == null:
+		return
+	var v: Vehicle3D = _queue[0]
+	v.patience_remaining = v.patience_max
+
+	if GameManager.is_special_vehicle(vehicle_id):
+		if start_stage == 2:
+			v.is_working_stage = 2
+			if vehicle_id == "V12":
+				v.set_water_leak_visible(false)
+			workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP if vehicle_id in ["V11", "V12"] else WorkshopScene3D.MechanicStage.PATCH, vehicle_id)
+			ui.special_overlay.debug_jump_to_stage(2)
+	else:
+		if start_stage == 1:
+			v.is_working_stage = 1
+			workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.BOLTS, vehicle_id)
+			ui.set_active_stage(1)
+			ui.stage_1.setup(maxi(2, int(v.config.get("bolts", 4))))
+		elif start_stage == 2:
+			v.is_working_stage = 2
+			workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PATCH, vehicle_id)
+			ui.set_active_stage(2)
+			ui.stage_2.setup(float(v.config.get("bar_speed", 360.0)), GameManager.get_bar_speed_multiplier())
+		elif start_stage == 3:
+			v.is_working_stage = 3
+			workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP, vehicle_id)
+			ui.set_active_stage(3)
+			ui.stage_3.setup(vehicle_id, false)
+			workshop.update_mechanic_pump(ui.stage_3.get_psi_norm(), false)

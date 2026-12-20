@@ -35,21 +35,27 @@ const EXIT_POS_BY_ID: Dictionary = {
 	"V12": Vector3(5.1, -0.14, -6.32),
 }
 
+const RIVER_SHIP_REST_LOCAL := Vector3(-0.08, -0.14, -6.32)
+const RIVER_SHIP_SPAWN_LOCAL := Vector3(-4.9, -0.14, -6.32)
+const RIVER_SHIP_EXIT_LOCAL := Vector3(5.1, -0.14, -6.32)
+
 const BADGE_OFFSET_BY_ID: Dictionary = {
-	"V08": Vector3(0.0, 1.56, 0.0),
-	"V09": Vector3(0.0, 0.96, 0.0),
-	"V10": Vector3(0.0, 0.86, 0.0),
-	"V11": Vector3(0.0, 0.92, 0.0),
-	"V12": Vector3(0.0, -0.58, 0.0),
+	"V08": Vector3(0.0, 1.04, 0.0),
+	"V09": Vector3(0.0, 1.12, 0.0),
+	"V10": Vector3(0.0, 1.14, 0.0),
+	"V11": Vector3(0.0, 0.94, 0.0),
+	"V12": Vector3(0.0, -0.45, 0.0),
 }
 
 var vehicle_id: String = ""
 var config: Dictionary = {}
-var patience_max: float = 14.0
-var patience_remaining: float = 14.0
+var patience_max: float = 15.0
+var patience_remaining: float = 15.0
 var is_active: bool = false
 var is_serving: bool = false
 var is_departing: bool = false
+var is_embedded: bool = false
+var is_moving_queue: bool = false
 
 var _model_pivot: Node3D = null
 var _body_mi: MeshInstance3D = null
@@ -104,7 +110,7 @@ func _ensure_structure() -> void:
 
 	_rail_node = Node3D.new()
 	_rail_node.name = "PopupRailTrack"
-	_rail_node.position = TARGET_POS_BY_ID["V08"] as Vector3
+	_rail_node.position = Vector3.ZERO
 	var rail_mi := MeshInstance3D.new()
 	rail_mi.mesh = _build_rail_mesh()
 	rail_mi.material_override = Palette.mat_matte()
@@ -220,6 +226,106 @@ func _ensure_structure() -> void:
 	_badge_anchor = Node3D.new()
 	_badge_anchor.name = "BadgeAnchor"
 	_model_pivot.add_child(_badge_anchor)
+
+
+func setup_embedded(vid: String) -> void:
+	# Mode tertanam di dalam Vehicle3D: ikut antrean jalan (+Z depan) atau sungai untuk V12 (+X depan)!
+	_ensure_structure()
+	_kill_tweens()
+	is_embedded = true
+	vehicle_id = vid
+	is_active = true
+	is_serving = false
+	is_departing = false
+	_arrived = true
+	_anim_t = 0.0
+
+	_body_mi.mesh = _build_body_mesh(vid)
+	var g_mesh: ArrayMesh = _build_glass_mesh(vid)
+	_glass_mi.mesh = g_mesh
+	_glass_mi.visible = g_mesh != null
+
+	_model_pivot.rotation_degrees = Vector3.ZERO
+	_rail_node.rotation_degrees = Vector3.ZERO
+	_shadow_mi.visible = false
+
+	match vid:
+		"V08":
+			# Menghadap +Z (sejajar jalur antrean) & dipusatkan tepat di tengah slot 1.84 m
+			_model_pivot.position = Vector3(0.24, 0.0, 0.0)
+			_model_pivot.scale = Vector3(0.74, 0.80, 0.78)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.position = Vector3(0.24, 0.0, 0.0)
+			_rail_node.scale = Vector3(0.74, 1.0, 0.78)
+			_rail_node.visible = true
+		"V09":
+			# Helikopter melayang di atas slot jalan (+Z depan) dengan rotor aman tak menabrak mobil sebelah
+			_model_pivot.position = Vector3(0.0, 0.66, 0.0)
+			_model_pivot.scale = Vector3(0.84, 0.84, 0.84)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.visible = false
+		"V10":
+			# Drone melayang di atas slot jalan (+Z depan) dengan dus COD menggantung jelas!
+			_model_pivot.position = Vector3(0.0, 0.68, 0.0)
+			_model_pivot.scale = Vector3(0.92, 0.92, 0.92)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.visible = false
+		"V11":
+			# Pesawat baling-baling mini melaju di jalan aspal dengan roda menapak mulus (y=0.225)!
+			_model_pivot.position = Vector3(0.0, 0.21, 0.0)
+			_model_pivot.scale = Vector3(0.84, 0.84, 0.84)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.visible = false
+		"V12":
+			# Kapal laut di sungai belakang toko (menghadap kanan sepanjang arus sungai!)
+			_model_pivot.position = Vector3.ZERO
+			_model_pivot.scale = Vector3(0.92, 0.86, 0.92)
+			rotation_degrees = Vector3.ZERO
+			_rail_node.visible = false
+
+	_target_local_pos = _model_pivot.position
+	_configure_subparts_embedded(vid)
+	visible = true
+	set_process(true)
+
+
+func _configure_subparts_embedded(vid: String) -> void:
+	_rotor_main.visible = (vid == "V09")
+	_rotor_tail.visible = (vid == "V09")
+	_prop_nose.visible = (vid == "V11")
+	_cod_box_node.visible = (vid == "V10")
+	_leak_jet_node.visible = (vid == "V12")
+	for dr: Node3D in _drone_rotors:
+		dr.visible = (vid == "V10")
+	for tw: Node3D in _train_wheels:
+		tw.visible = (vid == "V08")
+	for pf: Node3D in _puff_nodes:
+		pf.visible = (vid == "V08" or vid == "V12")
+
+	if vid == "V09":
+		_rotor_main.position = Vector3(0.0, 0.44, 0.0)
+		_rotor_tail.position = Vector3(-0.76, 0.14, 0.06)
+	elif vid == "V10":
+		var rotor_pts: Array[Vector3] = [
+			Vector3(-0.34, 0.14, -0.26), Vector3(0.34, 0.14, -0.26),
+			Vector3(-0.34, 0.14, 0.26), Vector3(0.34, 0.14, 0.26),
+		]
+		for i: int in 4:
+			_drone_rotors[i].position = rotor_pts[i]
+		_cod_box_node.position = Vector3(0.0, -0.25, 0.0)
+	elif vid == "V11":
+		_prop_nose.position = Vector3(0.68, 0.09, 0.0)
+	elif vid == "V08":
+		var wx: Array[float] = [0.46, 0.14, -0.18, -0.62, -0.94, -1.26]
+		for w_i: int in _train_wheels.size():
+			_train_wheels[w_i].position = Vector3(wx[w_i], 0.17, 0.22)
+	elif vid == "V12":
+		_leak_jet_node.position = Vector3(0.22, 0.20, 0.30)
+
+
+func set_water_leak_visible(show: bool) -> void:
+	if _leak_jet_node != null:
+		_leak_jet_node.visible = show and (vehicle_id == "V12")
 
 
 func activate(cfg: Dictionary) -> void:
@@ -417,8 +523,8 @@ func _process(delta: float) -> void:
 		"V08":
 			if not reduced:
 				for w_i: int in _train_wheels.size():
-					if not _arrived or is_departing:
-						_train_wheels[w_i].rotation.z -= delta * 8.0
+					if is_moving_queue or not _arrived or is_departing:
+						_train_wheels[w_i].rotation.z -= delta * 9.0
 				_update_puffs(Vector3(0.46, 0.86, 0.0), 0.72, 0.36)
 				if _arrived and not is_departing:
 					_model_pivot.position.y = _target_local_pos.y + absf(sin(_anim_t * 14.0)) * 0.015
@@ -426,21 +532,23 @@ func _process(delta: float) -> void:
 			_rotor_main.rotate_object_local(Vector3.UP, delta * (18.0 if not reduced else 4.0))
 			_rotor_tail.rotate_object_local(Vector3.UP, delta * (24.0 if not reduced else 5.0))
 			if _arrived and not is_departing and not reduced:
-				_model_pivot.position.y = _target_local_pos.y + sin(_anim_t * 3.8) * 0.08
+				_model_pivot.position.y = _target_local_pos.y + sin(_anim_t * 3.8) * 0.07
 				_model_pivot.rotation_degrees = Vector3(sin(_anim_t * 2.5) * 3.5, 0.0, -4.0 + cos(_anim_t * 3.1) * 4.0)
-				_shadow_mi.position = Vector3(_model_pivot.position.x, 0.046, _model_pivot.position.z)
-				var s_sc: float = 1.0 - (_model_pivot.position.y - _target_local_pos.y) * 0.8
-				_shadow_mi.scale = Vector3(s_sc, 1.0, s_sc)
+				if _shadow_mi.visible:
+					_shadow_mi.position = Vector3(_model_pivot.position.x, 0.046, _model_pivot.position.z)
+					var s_sc: float = 1.0 - (_model_pivot.position.y - _target_local_pos.y) * 0.8
+					_shadow_mi.scale = Vector3(s_sc, 1.0, s_sc)
 		"V10":
 			for i: int in 4:
 				var dir_s: float = 1.0 if (i % 2 == 0) else -1.0
 				_drone_rotors[i].rotate_object_local(Vector3.UP, delta * 26.0 * dir_s)
 			if _arrived and not is_departing and not reduced:
-				_model_pivot.position.x = _target_local_pos.x + sin(_anim_t * 2.6) * 0.24
-				_model_pivot.position.y = _target_local_pos.y + sin(_anim_t * 5.2) * 0.09
-				_model_pivot.rotation_degrees = Vector3(6.0 + sin(_anim_t * 4.0) * 6.0, -12.0, -sin(_anim_t * 2.6) * 11.0)
+				_model_pivot.position.x = _target_local_pos.x + sin(_anim_t * 2.6) * 0.14
+				_model_pivot.position.y = _target_local_pos.y + sin(_anim_t * 5.2) * 0.06
+				_model_pivot.rotation_degrees = Vector3(5.0 + sin(_anim_t * 4.0) * 5.0, 0.0, -sin(_anim_t * 2.6) * 9.0)
 				_cod_box_node.rotation_degrees = Vector3(0.0, 0.0, sin(_anim_t * 5.8) * 14.0)
-				_shadow_mi.position = Vector3(_model_pivot.position.x, 0.075, _model_pivot.position.z)
+				if _shadow_mi.visible:
+					_shadow_mi.position = Vector3(_model_pivot.position.x, 0.075, _model_pivot.position.z)
 		"V11":
 			_prop_nose.rotate_object_local(Vector3.UP, delta * (16.0 if is_serving or is_departing else 6.0))
 			if _arrived and not is_departing and not reduced:
@@ -470,20 +578,13 @@ func _update_puffs(origin: Vector3, rise_h: float, drift_back: float) -> void:
 # --- Builders 3D Prosedural (Budget <= 2000 tris per kendaraan!) ---
 
 static func _build_rail_mesh() -> ArrayMesh:
-	return MeshFactory.get_or_build("special_popup_rail_v1", func(b: MeshFactory.MeshBuilder) -> void:
-		# Rel kayu instan + 2 batang rel baja + palang kereta mini bergaris merah-putih di sisi kiri!
-		for s_i: int in range(-6, 7):
-			var sx: float = float(s_i) * 0.24 - 0.22
-			b.add_box(Transform3D(Basis.IDENTITY, Vector3(sx, 0.020, 0.0)), Vector3(0.08, 0.032, 0.56), Palette.CARAMEL)
+	return MeshFactory.get_or_build("special_popup_rail_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		# Alas rel kayu & baja ringkas tepat di bawah roda kereta agar tidak menabrak kendaraan sebelah di antrean!
+		for s_i: int in range(-4, 5):
+			var sx: float = float(s_i) * 0.24 - 0.34
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(sx, 0.018, 0.0)), Vector3(0.08, 0.028, 0.54), Palette.CARAMEL)
 		for rz: float in [-0.18, 0.18]:
-			b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.22, 0.044, rz)), Vector3(3.25, 0.028, 0.036), Palette.CHROME_WARM)
-		# Tiang palang kereta lucu di ujung kiri rel
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-1.74, 0.34, -0.22)), 0.030, 0.034, 0.66, Palette.DARK_BROWN, 6)
-		b.add_box(Transform3D(Basis.IDENTITY, Vector3(-1.74, 0.58, -0.18)), Vector3(0.11, 0.11, 0.05), Palette.TENT_BAJA_RED)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-1.74, 0.68, -0.22)), Vector3(0.06, 0.06, 0.06), Palette.ACCENT_GOLD)
-		b.add_box(Transform3D(Basis(Vector3.FORWARD, deg_to_rad(14.0)), Vector3(-1.42, 0.48, -0.19)), Vector3(0.66, 0.042, 0.030), Palette.FLOUR_WHITE)
-		for st_i: int in 3:
-			b.add_box(Transform3D(Basis(Vector3.FORWARD, deg_to_rad(14.0)), Vector3(-1.60 + float(st_i) * 0.20, 0.48, -0.186)), Vector3(0.085, 0.045, 0.034), Palette.TENT_BAJA_RED)
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.34, 0.038, rz)), Vector3(2.26, 0.024, 0.036), Palette.CHROME_WARM)
 	)
 
 

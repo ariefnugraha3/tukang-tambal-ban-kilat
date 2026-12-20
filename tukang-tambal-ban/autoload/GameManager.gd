@@ -100,18 +100,22 @@ const VEHICLES_CONFIG: Array[Dictionary] = [
 		"spawn_weight": 10,
 		"special": "vip_mistake_penalty",
 	},
-]
-
-const SPECIAL_VEHICLES_CONFIG: Array[Dictionary] = [
 	{
 		"id": "V08",
 		"name": "Kereta Api Nyasar",
-		"minigame": "train_bolts",
-		"spawn_zone": "sidewalk_rail",
-		"base_patience": 14.0,
-		"base_pay": 45000,
-		"callout": "KERETA NYASAR!",
-		"subtitle": "Ketok 5 paku rel yang loncat!",
+		"start_day": 2,
+		"bolts": 0,
+		"bar_speed": 310.0,
+		"base_patience": 15.5,
+		"base_pay": 38000,
+		"spawn_weight": 16,
+		"special": "absurd_2stage",
+		"minigame_1": "train_bolts",
+		"minigame_2": "train_steam",
+		"title_1": "KERETA NYASAR!",
+		"subtitle_1": "Ketok 3 paku rel yang loncat!",
+		"title_2": "UAP MELUAP!",
+		"subtitle_2": "Tap layar saat tuas di zona hijau/emas!",
 		"sfx_arrive": "train_horn",
 		"sfx_depart": "train_horn",
 		"accent_hex": "D95B43",
@@ -119,12 +123,19 @@ const SPECIAL_VEHICLES_CONFIG: Array[Dictionary] = [
 	{
 		"id": "V09",
 		"name": "Helikopter Bos",
-		"minigame": "heli_rotor",
-		"spawn_zone": "sky_hover",
-		"base_patience": 13.5,
-		"base_pay": 55000,
-		"callout": "HELI KENDOR!",
-		"subtitle": "Kunci 3 baut kipas di zona emas!",
+		"start_day": 3,
+		"bolts": 0,
+		"bar_speed": 340.0,
+		"base_patience": 15.0,
+		"base_pay": 46000,
+		"spawn_weight": 15,
+		"special": "absurd_2stage",
+		"minigame_1": "heli_rotor",
+		"minigame_2": "heli_balance",
+		"title_1": "HELI KENDOR!",
+		"subtitle_1": "Tap layar saat baut lewat zona emas!",
+		"title_2": "EKOR OLENG!",
+		"subtitle_2": "Tap penyeimbang bertanda panah 4x!",
 		"sfx_arrive": "heli_thump",
 		"sfx_depart": "heli_thump",
 		"accent_hex": "E8A444",
@@ -132,12 +143,19 @@ const SPECIAL_VEHICLES_CONFIG: Array[Dictionary] = [
 	{
 		"id": "V10",
 		"name": "Drone Paket COD",
-		"minigame": "drone_tape",
-		"spawn_zone": "door_hover",
-		"base_patience": 13.0,
-		"base_pay": 38000,
-		"callout": "DRONE COD!",
-		"subtitle": "Tempel 5 lakban di titik retak!",
+		"start_day": 2,
+		"bolts": 0,
+		"bar_speed": 290.0,
+		"base_patience": 14.5,
+		"base_pay": 30000,
+		"spawn_weight": 18,
+		"special": "absurd_2stage",
+		"minigame_1": "drone_tape",
+		"minigame_2": "drone_cod",
+		"title_1": "DRONE COD!",
+		"subtitle_1": "Tempel 3 lakban di titik retak!",
+		"title_2": "PAKET GOYANG!",
+		"subtitle_2": "Tap layar tepat di tengah pita emas!",
 		"sfx_arrive": "drone_buzz",
 		"sfx_depart": "drone_buzz",
 		"accent_hex": "5C9A72",
@@ -145,12 +163,19 @@ const SPECIAL_VEHICLES_CONFIG: Array[Dictionary] = [
 	{
 		"id": "V11",
 		"name": "Pesawat Nyangkut",
-		"minigame": "plane_launch",
-		"spawn_zone": "roof_crash",
-		"base_patience": 14.0,
-		"base_pay": 60000,
-		"callout": "NYANGKUT ATAP!",
-		"subtitle": "Pompa & engkol, lalu terbang!",
+		"start_day": 3,
+		"bolts": 0,
+		"bar_speed": 360.0,
+		"base_patience": 15.5,
+		"base_pay": 52000,
+		"spawn_weight": 15,
+		"special": "absurd_2stage",
+		"minigame_1": "plane_crank",
+		"minigame_2": "plane_launch",
+		"title_1": "MESIN BATUK!",
+		"subtitle_1": "Tap tuas hijau & merah bergantian!",
+		"title_2": "GAS LEPAS LANDAS!",
+		"subtitle_2": "Geser tuas merah ke atas ke zona hijau!",
 		"sfx_arrive": "plane_zoom",
 		"sfx_depart": "plane_zoom",
 		"accent_hex": "E07A5F",
@@ -158,12 +183,19 @@ const SPECIAL_VEHICLES_CONFIG: Array[Dictionary] = [
 	{
 		"id": "V12",
 		"name": "Kapal Laut Nyasar",
-		"minigame": "ship_leaks",
-		"spawn_zone": "river_back",
-		"base_patience": 15.0,
-		"base_pay": 65000,
-		"callout": "KAPAL BOCOR!",
-		"subtitle": "Sumbat 5 bocor pakai ban dalam!",
+		"start_day": 2,
+		"bolts": 0,
+		"bar_speed": 320.0,
+		"base_patience": 16.5,
+		"base_pay": 55000,
+		"spawn_weight": 16,
+		"special": "absurd_2stage",
+		"minigame_1": "ship_leaks",
+		"minigame_2": "ship_bail",
+		"title_1": "KAPAL BOCOR!",
+		"subtitle_1": "Sumbat 3 air mancur pakai ban!",
+		"title_2": "KURAS AIR!",
+		"subtitle_2": "Tap-tap pompa kuning sampai kering!",
 		"sfx_arrive": "ship_horn",
 		"sfx_depart": "ship_horn",
 		"accent_hex": "3B9AD9",
@@ -174,21 +206,21 @@ const UPGRADES_CONFIG: Dictionary = {
 	"wrench_level": {
 		"id": "wrench_level",
 		"name": "Kunci Pas Elektrik",
-		"desc": "Peluang +10%/lv melepas 2 baut sekaligus dalam 1 ketukan.",
+		"desc": "Peluang +10%/lv aksi ganda (2 baut / 2 aksi spesial sekaligus).",
 		"base_cost": 15000,
 		"mult": 1.55,
 	},
 	"patch_level": {
 		"id": "patch_level",
 		"name": "Lem Karet Vulkanisir",
-		"desc": "Memperlebar zona hijau & emas Tahap 2 sebesar +5%/lv.",
+		"desc": "Perlebar zona hijau/emas Tahap 2 & minigame spesial +5%/lv.",
 		"base_cost": 20000,
 		"mult": 1.60,
 	},
 	"compressor_level": {
 		"id": "compressor_level",
 		"name": "Kompresor Tabung Besar",
-		"desc": "Melebarkan zona aman +0.8 PSI/lv & laju isi angin +5%/lv.",
+		"desc": "Perlebar zona aman pompa/gas +0.8 PSI/lv & laju isi/kuras +5%/lv.",
 		"base_cost": 25000,
 		"mult": 1.60,
 	},
@@ -654,6 +686,16 @@ func get_pump_fill_rate() -> float:
 	return BASE_PUMP_FILL_RATE * (1.0 + 0.05 * float(lvl - 1))
 
 
+func get_compressor_zone_extra_norm() -> float:
+	var lvl: int = get_upgrade_level("compressor_level")
+	return (0.8 * float(lvl - 1)) / MAX_PUMP_PSI
+
+
+func get_compressor_rate_multiplier() -> float:
+	var lvl: int = get_upgrade_level("compressor_level")
+	return 1.0 + 0.05 * float(lvl - 1)
+
+
 func get_waiting_patience_rate_multiplier() -> float:
 	var lvl: int = get_upgrade_level("lounge_level")
 	return maxf(0.25, 1.0 - 0.05 * float(lvl - 1) - get_cosmetic_patience_slow_bonus())
@@ -668,33 +710,28 @@ func get_vehicle_config(vehicle_id: String) -> Dictionary:
 	for cfg: Dictionary in VEHICLES_CONFIG:
 		if str(cfg["id"]) == vehicle_id:
 			return cfg
-	for scfg: Dictionary in SPECIAL_VEHICLES_CONFIG:
-		if str(scfg["id"]) == vehicle_id:
-			return scfg
 	return VEHICLES_CONFIG[0]
 
 
+static func is_special_vehicle(vehicle_id: String) -> bool:
+	return vehicle_id in ["V08", "V09", "V10", "V11", "V12"]
+
+
 func get_special_vehicle_config(vehicle_id: String) -> Dictionary:
-	for scfg: Dictionary in SPECIAL_VEHICLES_CONFIG:
-		if str(scfg["id"]) == vehicle_id:
-			return scfg
+	if not is_special_vehicle(vehicle_id):
+		return {}
+	for cfg: Dictionary in VEHICLES_CONFIG:
+		if str(cfg["id"]) == vehicle_id:
+			return cfg
 	return {}
 
 
 func get_all_special_vehicles() -> Array[Dictionary]:
-	return SPECIAL_VEHICLES_CONFIG
-
-
-func record_special_completed(special_cfg: Dictionary, perfect_bonus: bool) -> int:
-	var base_pay: float = float(special_cfg.get("base_pay", 40000)) * get_tariff_multiplier()
-	var pay_int: int = int(round(base_pay))
-	var tip: int = int(round(base_pay * 0.25)) if perfect_bonus else 0
-	tip += get_cosmetic_tip_bonus()
-	var total: int = pay_int + tip
-	shift_earned_money += total
-	shift_vehicles_served += 1
-	add_money(total)
-	return total
+	var out: Array[Dictionary] = []
+	for cfg: Dictionary in VEHICLES_CONFIG:
+		if str(cfg.get("special", "")) == "absurd_2stage":
+			out.append(cfg)
+	return out
 
 
 func get_available_vehicles_for_day(day_number: int) -> Array[Dictionary]:
@@ -705,8 +742,13 @@ func get_available_vehicles_for_day(day_number: int) -> Array[Dictionary]:
 	return available
 
 
-func pick_random_vehicle_for_day(day_number: int, rng: RandomNumberGenerator) -> Dictionary:
-	var pool: Array[Dictionary] = get_available_vehicles_for_day(day_number)
+func pick_random_vehicle_for_day(day_number: int, rng: RandomNumberGenerator, excluded_ids: Array[String] = []) -> Dictionary:
+	var pool: Array[Dictionary] = []
+	for cfg: Dictionary in get_available_vehicles_for_day(day_number):
+		if not (str(cfg["id"]) in excluded_ids):
+			pool.append(cfg)
+	if pool.is_empty():
+		pool = get_available_vehicles_for_day(day_number)
 	var total_weight: int = 0
 	for cfg: Dictionary in pool:
 		total_weight += int(cfg["spawn_weight"])

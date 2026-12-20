@@ -1,282 +1,294 @@
 class_name SpecialMinigameOverlay
 extends Control
 
-## SpecialMinigameOverlay: 5 minigame komedi unik & taktil di area BottomThumbDock
-## untuk kendaraan absurd spesial (V08..V12):
-## - V08 train_bolts   : Kereta Api Nyasar — ketok 5 paku rel yang loncat-loncat!
-## - V09 heli_rotor    : Helikopter Bos — kunci 3 baut baling-baling saat lewat zona emas!
-## - V10 drone_tape    : Drone Paket COD — tempel 5 lakban di drone yang goyang-goyang!
-## - V11 plane_launch  : Pesawat Nyangkut — pompa & engkol bergantian, lalu LEPAS LANDAS!
-## - V12 ship_leaks    : Kapal Bocor di Kali — sumbat 5 air mancur lambung pakai ban dalam!
+## SpecialMinigameOverlay: Lapisan UI diegetik transparan & ringkas di atas SpecialWorkbench3D
+## (2 tahap cepat ~4.2-5.0 detik total untuk V08..V12, meniru gaya bersih Stage1-3 reguler!).
+## Tidak memiliki timer gagal sendiri karena memakai Patience Bar kendaraan di antrean.
 
+signal substage_completed(vehicle_id: String, stage_num: int)
 signal minigame_completed(vehicle_id: String, perfect_bonus: bool)
-signal minigame_failed(vehicle_id: String)
+signal mistake_occurred(vehicle_id: String, label: String)
 
-class MinigameCanvas:
-	extends Control
+const TRAIN_TARGET_HITS: int = 3
+const HELI_TARGET_LOCKS: int = 2
+const HELI_ZONE_HALF_RAD: float = 0.56
+const ALT_TARGET_STROKES: int = 4
+const DRONE_TARGET_TAPES: int = 3
+const SHIP_TARGET_PLUGS: int = 3
+const SHIP_BAIL_TAP_GAIN: float = 0.25
+const SHIP_BAIL_HOLD_RATE: float = 0.58
+const PLANE_LAUNCH_HOLD_RATE: float = 0.54
+const PLANE_LAUNCH_TAP_BURST: float = 0.14
+const PLANE_ZONE_MIN: float = 0.62
+const PLANE_ZONE_MAX: float = 0.85
 
-	var owner_overlay: SpecialMinigameOverlay = null
-
-	func _draw() -> void:
-		if owner_overlay != null:
-			owner_overlay._draw_minigame_canvas(self)
-
-
-const MINIGAME_DURATION_SEC: float = 16.0
-const TRAIN_TARGET_HITS: int = 5
-const HELI_TARGET_LOCKS: int = 3
-const DRONE_TARGET_TAPES: int = 5
-const PLANE_TARGET_STROKES: int = 8
-const SHIP_TARGET_PLUGS: int = 5
-
-const HELI_ZONE_HALF_RAD: float = 0.48
+var special_workbench_3d: SpecialWorkbench3D = null
+var workbench_rect_control: Control = null
 
 var vehicle_id: String = ""
+var current_stage_num: int = 1
 var minigame_kind: String = ""
+var _config: Dictionary = {}
 var _accent_col: Color = Palette.UI_AMBER
 var _is_running: bool = false
-var _time_left: float = MINIGAME_DURATION_SEC
 var _anim_t: float = 0.0
 var _mistakes: int = 0
-var _feedback_text: String = ""
-var _feedback_col: Color = Palette.UI_ESPRESSO
 var _feedback_t: float = 0.0
+var _freeze_t: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
-# UI nodes
-var _card: PanelContainer = null
+# UI nodes (minimal floating diegetic HUD)
+var _stage_pill_panel: PanelContainer = null
+var _stage_pill_lbl: Label = null
 var _title_lbl: Label = null
-var _subtitle_lbl: Label = null
 var _progress_lbl: Label = null
-var _timer_bar: ProgressBar = null
-var _canvas: MinigameCanvas = null
+var _feedback_lbl: Label = null
+var _target_badge: Label = null
+var _hint_lbl: Label = null
+var _hit_layer: Control = null
 var _action_row: HBoxContainer = null
 var _btn_left: Button = null
 var _btn_right: Button = null
 var _btn_center: Button = null
+var _center_hold_active: bool = false
+var _center_hold_elapsed: float = 0.0
+var _throttle_dragging: bool = false
+var _drag_start_y: float = 0.0
+var _drag_start_power: float = 0.0
 
-# --- Train ("train_bolts") state ---
+# --- Shared timing-bar state (train_steam, drone_cod) ---
+var _bar_cursor: float = 0.10
+var _bar_dir: float = 1.0
+var _bar_speed: float = 1.05
+var _bar_green_half: float = 0.18
+var _bar_gold_half: float = 0.055
+
+# --- Train (train_bolts) ---
 var _train_hits: int = 0
 var _train_active_slot: int = 1
-var _train_pop_phase: float = 0.0
-var _train_mallet_slot: int = -1
-var _train_mallet_t: float = 0.0
-var _train_shake_t: float = 0.0
+var _train_hit_mask: Array[bool] = [false, false, false, false]
 
-# --- Heli ("heli_rotor") state ---
+# --- Heli (heli_rotor & heli_balance) ---
 var _heli_locks: int = 0
 var _heli_angle: float = 0.0
-var _heli_bolt_angles: Array[float] = [0.0, 2.094, 4.188]
-var _heli_bolt_locked: Array[bool] = [false, false, false]
-var _heli_miss_cd: float = 0.0
-var _heli_hit_flash: float = 0.0
+var _heli_zone_half_rad: float = HELI_ZONE_HALF_RAD
+var _heli_bolt_angles: Array[float] = [0.0, PI]
+var _heli_bolt_locked: Array[bool] = [false, false]
 
-# --- Drone ("drone_tape") state ---
+# --- Alternating L/R state (heli_balance & plane_crank) ---
+var _alt_strokes: int = 0
+var _alt_expect_left: bool = true
+
+# --- Drone (drone_tape) ---
 var _drone_tapes: int = 0
-var _drone_crack_offsets: Array[Vector2] = [
-	Vector2(-92.0, -54.0),
-	Vector2(92.0, -54.0),
-	Vector2(-92.0, 26.0),
-	Vector2(92.0, 26.0),
-	Vector2(24.0, 62.0), # Sudut atas dus COD supaya tulisan COD tetap terbaca!
-]
-var _drone_crack_fixed: Array[bool] = [false, false, false, false, false]
-var _drone_offset: Vector2 = Vector2.ZERO
-var _drone_bump: Vector2 = Vector2.ZERO
+var _drone_crack_fixed: Array[bool] = [false, false, false]
 
-# --- Plane ("plane_launch") state ---
-var _plane_strokes: int = 0
-var _plane_expect_left: bool = true
-var _plane_ready_launch: bool = false
+# --- Plane (plane_launch) ---
+var _plane_power: float = 0.0
 var _plane_prop_angle: float = 0.0
-var _plane_cough_t: float = 0.0
+var _plane_zone_min: float = PLANE_ZONE_MIN
+var _plane_zone_max: float = PLANE_ZONE_MAX
 
-# --- Ship ("ship_leaks") state ---
+# --- Ship (ship_leaks & ship_bail) ---
 var _ship_plugs: int = 0
-var _ship_wave: int = 1
-var _ship_flood: float = 0.0
-var _ship_leak_norm_pos: Array[Vector2] = [
-	Vector2(0.24, 0.44),
-	Vector2(0.72, 0.42),
-	Vector2(0.38, 0.56),
-	Vector2(0.60, 0.58),
-	Vector2(0.50, 0.38),
-]
-var _ship_leak_active: Array[bool] = [false, false, false, false, false]
-var _ship_leak_plugged: Array[bool] = [false, false, false, false, false]
-
-# Cached StyleBoxes
-var _sb_card: StyleBoxFlat = null
-var _sb_canvas_bg: StyleBoxFlat = null
-var _sb_bar_bg: StyleBoxFlat = null
-var _sb_bar_fill: StyleBoxFlat = null
+var _ship_leak_plugged: Array[bool] = [false, false, false]
+var _ship_bail_pct: float = 0.0
+var _ship_bail_tap_gain: float = SHIP_BAIL_TAP_GAIN
 
 
 func _ready() -> void:
 	theme = Palette.ui_theme()
 	_rng.randomize()
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_ui()
 	visible = false
 	set_process(false)
 
 
 func _build_ui() -> void:
-	_sb_card = StyleBoxFlat.new()
-	_sb_card.bg_color = Palette.UI_CREAM_CARD
-	_sb_card.border_color = Palette.UI_WALNUT_BORDER
-	_sb_card.set_border_width_all(3)
-	_sb_card.border_width_bottom = 6
-	_sb_card.set_corner_radius_all(20)
-	_sb_card.set_content_margin_all(12)
+	# Layer sentuh transparan penuh di atas SubViewport 3D (tanpa kartu krem penghalang!)
+	_hit_layer = Control.new()
+	_hit_layer.name = "SpecialHitLayer"
+	_hit_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hit_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hit_layer.gui_input.connect(_on_hit_layer_gui_input)
+	add_child(_hit_layer)
 
-	_sb_canvas_bg = StyleBoxFlat.new()
-	_sb_canvas_bg.bg_color = Palette.UI_CREAM_INSET
-	_sb_canvas_bg.border_color = Palette.UI_INSET_BORDER
-	_sb_canvas_bg.set_border_width_all(2)
-	_sb_canvas_bg.set_corner_radius_all(16)
+	# Baris atas sangat ramping: kiri [● ○ 1/2 | JUDUL] & kanan [0 / 3]
+	var top_bar := HBoxContainer.new()
+	top_bar.name = "SpecialTopBar"
+	top_bar.anchor_left = 0.0
+	top_bar.anchor_right = 1.0
+	top_bar.anchor_top = 0.0
+	top_bar.anchor_bottom = 0.0
+	top_bar.offset_left = 12.0
+	top_bar.offset_right = -12.0
+	top_bar.offset_top = 8.0
+	top_bar.offset_bottom = 44.0
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar.add_theme_constant_override("separation", 8)
+	add_child(top_bar)
 
-	_sb_bar_bg = StyleBoxFlat.new()
-	_sb_bar_bg.bg_color = Color("3E2D22")
-	_sb_bar_bg.set_corner_radius_all(6)
+	_stage_pill_panel = PanelContainer.new()
+	_stage_pill_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sp_sb := StyleBoxFlat.new()
+	sp_sb.bg_color = Color(0.24, 0.15, 0.09, 0.88)
+	sp_sb.border_color = Palette.UI_AMBER
+	sp_sb.set_border_width_all(2)
+	sp_sb.set_corner_radius_all(12)
+	sp_sb.content_margin_left = 10
+	sp_sb.content_margin_right = 10
+	sp_sb.content_margin_top = 3
+	sp_sb.content_margin_bottom = 3
+	_stage_pill_panel.add_theme_stylebox_override("panel", sp_sb)
+	top_bar.add_child(_stage_pill_panel)
 
-	_sb_bar_fill = StyleBoxFlat.new()
-	_sb_bar_fill.bg_color = Palette.UI_EMERALD
-	_sb_bar_fill.set_corner_radius_all(5)
+	var left_hb := HBoxContainer.new()
+	left_hb.add_theme_constant_override("separation", 8)
+	left_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage_pill_panel.add_child(left_hb)
 
-	var bg_tint := ColorRect.new()
-	bg_tint.color = Color("D2BC9B")
-	bg_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg_tint)
-
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 10)
-	margin.add_theme_constant_override("margin_right", 10)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_bottom", 10)
-	add_child(margin)
-
-	_card = PanelContainer.new()
-	_card.name = "SpecialMinigameCard"
-	_card.add_theme_stylebox_override("panel", _sb_card)
-	margin.add_child(_card)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
-	_card.add_child(vb)
-
-	# Header: Judul komedi + counter progres
-	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 8)
-	vb.add_child(hdr)
-
-	var title_vb := VBoxContainer.new()
-	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_vb.add_theme_constant_override("separation", -2)
-	hdr.add_child(title_vb)
+	_stage_pill_lbl = Label.new()
+	_stage_pill_lbl.name = "SpecialStagePill"
+	_stage_pill_lbl.text = "● ○  1/2"
+	_stage_pill_lbl.add_theme_font_override("font", Palette.font_display())
+	_stage_pill_lbl.add_theme_font_size_override("font_size", 13)
+	_stage_pill_lbl.add_theme_color_override("font_color", Color("F8C668"))
+	left_hb.add_child(_stage_pill_lbl)
 
 	_title_lbl = Label.new()
 	_title_lbl.name = "SpecialTitleLabel"
 	_title_lbl.add_theme_font_override("font", Palette.font_display())
-	_title_lbl.add_theme_font_size_override("font_size", 21)
-	_title_lbl.add_theme_color_override("font_color", Palette.UI_ESPRESSO)
-	title_vb.add_child(_title_lbl)
+	_title_lbl.add_theme_font_size_override("font_size", 15)
+	_title_lbl.add_theme_color_override("font_color", Palette.FLOUR_WHITE)
+	left_hb.add_child(_title_lbl)
 
-	_subtitle_lbl = Label.new()
-	_subtitle_lbl.name = "SpecialSubtitleLabel"
-	_subtitle_lbl.add_theme_font_override("font", Palette.font_medium())
-	_subtitle_lbl.add_theme_font_size_override("font_size", 12)
-	_subtitle_lbl.add_theme_color_override("font_color", Palette.UI_MUTED_INK)
-	title_vb.add_child(_subtitle_lbl)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar.add_child(spacer)
 
 	var prog_pill := PanelContainer.new()
+	prog_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pp_sb := StyleBoxFlat.new()
-	pp_sb.bg_color = Palette.UI_HONEY_TINT
+	pp_sb.bg_color = Color(0.96, 0.89, 0.74, 0.94)
 	pp_sb.border_color = Palette.UI_WALNUT_BORDER
 	pp_sb.set_border_width_all(2)
 	pp_sb.set_corner_radius_all(12)
 	pp_sb.content_margin_left = 10
 	pp_sb.content_margin_right = 10
-	pp_sb.content_margin_top = 4
-	pp_sb.content_margin_bottom = 4
+	pp_sb.content_margin_top = 3
+	pp_sb.content_margin_bottom = 3
 	prog_pill.add_theme_stylebox_override("panel", pp_sb)
-	prog_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hdr.add_child(prog_pill)
+	top_bar.add_child(prog_pill)
 
 	_progress_lbl = Label.new()
 	_progress_lbl.name = "SpecialProgressLabel"
-	_progress_lbl.text = "0 / 5"
+	_progress_lbl.text = "0 / 3"
+	_progress_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_progress_lbl.add_theme_font_override("font", Palette.font_display())
-	_progress_lbl.add_theme_font_size_override("font_size", 17)
+	_progress_lbl.add_theme_font_size_override("font_size", 15)
 	_progress_lbl.add_theme_color_override("font_color", Palette.UI_ESPRESSO)
 	prog_pill.add_child(_progress_lbl)
 
-	# Bar waktu minigame
-	_timer_bar = ProgressBar.new()
-	_timer_bar.name = "SpecialTimerBar"
-	_timer_bar.show_percentage = false
-	_timer_bar.custom_minimum_size = Vector2(0, 11)
-	_timer_bar.max_value = MINIGAME_DURATION_SEC
-	_timer_bar.value = MINIGAME_DURATION_SEC
-	_timer_bar.add_theme_stylebox_override("background", _sb_bar_bg)
-	_timer_bar.add_theme_stylebox_override("fill", _sb_bar_fill)
-	vb.add_child(_timer_bar)
+	# Teks petunjuk mikro di bawah pill atas (1 baris bersih, outline putih agar kontras di atas kayu 3D)
+	_hint_lbl = Label.new()
+	_hint_lbl.name = "SpecialSubtitleLabel"
+	_hint_lbl.anchor_left = 0.0
+	_hint_lbl.anchor_right = 1.0
+	_hint_lbl.anchor_top = 0.0
+	_hint_lbl.anchor_bottom = 0.0
+	_hint_lbl.offset_left = 14.0
+	_hint_lbl.offset_right = -14.0
+	_hint_lbl.offset_top = 42.0
+	_hint_lbl.offset_bottom = 62.0
+	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_lbl.add_theme_font_override("font", Palette.font_bold())
+	_hint_lbl.add_theme_font_size_override("font_size", 13)
+	_hint_lbl.add_theme_color_override("font_color", Palette.UI_ESPRESSO)
+	_hint_lbl.add_theme_color_override("font_outline_color", Color("FFF9EC"))
+	_hint_lbl.add_theme_constant_override("outline_size", 5)
+	_hint_lbl.visible = false
+	add_child(_hint_lbl)
 
-	# Arena interaktif utama (custom _draw + direct touch/click)
-	_canvas = MinigameCanvas.new()
-	_canvas.name = "SpecialCanvas"
-	_canvas.owner_overlay = self
-	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_canvas.custom_minimum_size = Vector2(0, 220)
-	_canvas.clip_contents = true
-	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
-	_canvas.gui_input.connect(_on_canvas_gui_input)
-	vb.add_child(_canvas)
+	# Teks feedback komedi mengambang (KLANG! / SRAAAK! / PLOP! / PERFECT!)
+	_feedback_lbl = Label.new()
+	_feedback_lbl.name = "SpecialFeedbackLabel"
+	_feedback_lbl.anchor_left = 0.0
+	_feedback_lbl.anchor_right = 1.0
+	_feedback_lbl.anchor_top = 0.17
+	_feedback_lbl.anchor_bottom = 0.27
+	_feedback_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_feedback_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_feedback_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_feedback_lbl.add_theme_font_override("font", Palette.font_display())
+	_feedback_lbl.add_theme_font_size_override("font_size", 28)
+	_feedback_lbl.add_theme_color_override("font_color", Palette.UI_EMERALD)
+	_feedback_lbl.add_theme_color_override("font_outline_color", Palette.FLOUR_WHITE)
+	_feedback_lbl.add_theme_constant_override("outline_size", 7)
+	_feedback_lbl.visible = false
+	add_child(_feedback_lbl)
 
-	# Baris tombol bawah (dipakai Heli KUNCI! & Plane POMPA / ENGKOL / LEPAS LANDAS!)
+	# Badge penunjuk diegetik mengambang tepat di atas objek 3D yang harus di-tap/digeser
+	_target_badge = Label.new()
+	_target_badge.name = "SpecialTargetBadge"
+	_target_badge.text = "TAP!"
+	_target_badge.size = Vector2(128.0, 28.0)
+	_target_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_target_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_target_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_target_badge.add_theme_font_override("font", Palette.font_display())
+	_target_badge.add_theme_font_size_override("font_size", 18)
+	_target_badge.add_theme_color_override("font_color", Palette.UI_ESPRESSO)
+	_target_badge.add_theme_color_override("font_outline_color", Color("FFF3C4"))
+	_target_badge.add_theme_constant_override("outline_size", 6)
+	_target_badge.visible = false
+	add_child(_target_badge)
+
+	# Baris tombol bawah ramping (muncul HANYA untuk tahap berbasis tombol!)
 	_action_row = HBoxContainer.new()
 	_action_row.name = "SpecialActionRow"
-	_action_row.add_theme_constant_override("separation", 10)
+	_action_row.anchor_left = 0.0
+	_action_row.anchor_right = 1.0
+	_action_row.anchor_top = 1.0
+	_action_row.anchor_bottom = 1.0
+	_action_row.offset_left = 20.0
+	_action_row.offset_right = -20.0
+	_action_row.offset_top = -66.0
+	_action_row.offset_bottom = -12.0
+	_action_row.add_theme_constant_override("separation", 12)
 	_action_row.visible = false
-	vb.add_child(_action_row)
+	add_child(_action_row)
 
 	_btn_left = _make_action_button("POMPA", Palette.UI_EMERALD, Palette.UI_EMERALD_DARK, Palette.FLOUR_WHITE)
 	_btn_left.name = "SpecialLeftBtn"
 	_btn_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_left.pressed.connect(func() -> void: _on_plane_button_pressed(true))
+	_btn_left.pressed.connect(func() -> void: _on_alt_button_pressed(true))
 	_action_row.add_child(_btn_left)
 
 	_btn_center = _make_action_button("KUNCI!", Palette.UI_AMBER, Palette.UI_AMBER_DARK, Palette.UI_ESPRESSO)
 	_btn_center.name = "SpecialCenterBtn"
 	_btn_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_center.pressed.connect(_on_center_button_pressed)
+	_btn_center.button_down.connect(_on_center_button_down)
+	_btn_center.button_up.connect(_on_center_button_up)
 	_action_row.add_child(_btn_center)
 
 	_btn_right = _make_action_button("ENGKOL", Palette.UI_CORAL, Palette.UI_CORAL_DARK, Palette.FLOUR_WHITE)
 	_btn_right.name = "SpecialRightBtn"
 	_btn_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_right.pressed.connect(func() -> void: _on_plane_button_pressed(false))
+	_btn_right.pressed.connect(func() -> void: _on_alt_button_pressed(false))
 	_action_row.add_child(_btn_right)
 
 
 func _make_action_button(txt: String, bg: Color, lip: Color, ink: Color) -> Button:
 	var btn := Button.new()
 	btn.text = txt
-	btn.custom_minimum_size = Vector2(96, 58)
+	btn.custom_minimum_size = Vector2(96, 52)
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.add_theme_font_override("font", Palette.font_display())
-	btn.add_theme_font_size_override("font_size", 20)
-	btn.add_theme_color_override("font_color", ink)
-	btn.add_theme_color_override("font_hover_color", ink)
-	btn.add_theme_color_override("font_pressed_color", ink)
-	btn.add_theme_color_override("font_focus_color", ink)
-	btn.add_theme_stylebox_override("normal", _make_btn_sb(bg, lip, 5))
-	btn.add_theme_stylebox_override("hover", _make_btn_sb(bg.lightened(0.05), lip, 5))
-	btn.add_theme_stylebox_override("focus", _make_btn_sb(bg, lip, 5))
-	btn.add_theme_stylebox_override("pressed", _make_btn_sb(bg.darkened(0.08), lip, 2))
+	btn.add_theme_font_size_override("font_size", 19)
+	_set_btn_palette(btn, bg, lip, ink)
 	return btn
 
 
@@ -286,179 +298,327 @@ func _make_btn_sb(bg: Color, lip: Color, bottom_w: int) -> StyleBoxFlat:
 	sb.border_color = lip
 	sb.set_border_width_all(2)
 	sb.border_width_bottom = bottom_w
-	sb.set_corner_radius_all(16)
-	sb.set_content_margin_all(8)
+	sb.set_corner_radius_all(15)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	sb.shadow_color = Color(0.16, 0.10, 0.05, 0.24)
+	sb.shadow_size = 5
+	sb.shadow_offset = Vector2(0, 2)
 	return sb
 
 
-func setup(cfg: Dictionary) -> void:
-	vehicle_id = str(cfg.get("id", "V08"))
-	minigame_kind = str(cfg.get("minigame", "train_bolts"))
-	_accent_col = Color(str(cfg.get("accent_hex", "E8A444")))
-	_is_running = true
-	_time_left = MINIGAME_DURATION_SEC
-	_anim_t = 0.0
-	_mistakes = 0
-	_feedback_text = ""
-	_feedback_t = 0.0
+func _set_btn_palette(btn: Button, bg: Color, lip: Color, ink: Color) -> void:
+	btn.add_theme_color_override("font_color", ink)
+	btn.add_theme_color_override("font_hover_color", ink)
+	btn.add_theme_color_override("font_pressed_color", ink)
+	btn.add_theme_color_override("font_focus_color", ink)
+	btn.add_theme_stylebox_override("normal", _make_btn_sb(bg, lip, 5))
+	btn.add_theme_stylebox_override("hover", _make_btn_sb(bg.lightened(0.05), lip, 5))
+	btn.add_theme_stylebox_override("focus", _make_btn_sb(bg, lip, 5))
+	btn.add_theme_stylebox_override("pressed", _make_btn_sb(bg.darkened(0.08), lip, 2))
 
-	_title_lbl.text = str(cfg.get("callout", "EVENT SPESIAL!"))
-	_subtitle_lbl.text = str(cfg.get("subtitle", "Ayo bereskan!"))
-	_sb_card.border_color = _accent_col.darkened(0.28)
-	_timer_bar.max_value = MINIGAME_DURATION_SEC
-	_timer_bar.value = MINIGAME_DURATION_SEC
+
+func setup(cfg: Dictionary) -> void:
+	_config = cfg
+	vehicle_id = str(cfg.get("id", "V08"))
+	_accent_col = Color(str(cfg.get("accent_hex", "E8A444")))
+	_mistakes = 0
+	_anim_t = 0.0
+	_is_running = true
+	if _stage_pill_panel != null:
+		var sb: StyleBoxFlat = _stage_pill_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		if sb != null:
+			sb.border_color = _accent_col
+	_enter_substage(1)
+	visible = true
+	set_process(true)
+
+
+func _enter_substage(stage_num: int) -> void:
+	current_stage_num = stage_num
+	reset_hold_state()
+	_freeze_t = 0.0
+	_feedback_t = 0.0
+	if _feedback_lbl != null:
+		_feedback_lbl.visible = false
+
+	var key_kind: String = "minigame_1" if stage_num == 1 else "minigame_2"
+	var key_title: String = "title_1" if stage_num == 1 else "title_2"
+	minigame_kind = str(_config.get(key_kind, "train_bolts"))
+
+	_title_lbl.text = str(_config.get(key_title, "EVENT SPESIAL!"))
+	_hint_lbl.text = ""
+	_hint_lbl.visible = false
+	_stage_pill_lbl.text = "● ○  1/2" if stage_num == 1 else "● ●  2/2"
 
 	_action_row.visible = false
 	_btn_left.visible = false
 	_btn_right.visible = false
 	_btn_center.visible = false
 
+	if special_workbench_3d != null:
+		special_workbench_3d.setup_stage(minigame_kind)
+
+	var day_mult: float = GameManager.get_bar_speed_multiplier() if GameManager != null else 1.0
+	var patch_mult: float = GameManager.get_patch_zone_multiplier() if GameManager != null else 1.0
+	var comp_extra_norm: float = GameManager.get_compressor_zone_extra_norm() if GameManager != null else 0.0
+	var comp_rate_mult: float = GameManager.get_compressor_rate_multiplier() if GameManager != null else 1.0
+	_heli_zone_half_rad = clampf(HELI_ZONE_HALF_RAD * patch_mult, HELI_ZONE_HALF_RAD, 1.05)
+	_plane_zone_min = clampf(PLANE_ZONE_MIN - comp_extra_norm * 0.5, 0.35, PLANE_ZONE_MIN)
+	_plane_zone_max = clampf(PLANE_ZONE_MAX + comp_extra_norm * 0.5, PLANE_ZONE_MAX, 0.96)
+	_ship_bail_tap_gain = SHIP_BAIL_TAP_GAIN * comp_rate_mult
+
 	match minigame_kind:
 		"train_bolts":
 			_train_hits = 0
+			_train_hit_mask = [false, false, false, false]
 			_train_active_slot = _rng.randi_range(0, 3)
-			_train_pop_phase = 0.0
-			_train_mallet_slot = -1
-			_train_mallet_t = 0.0
-			_train_shake_t = 0.0
+			if special_workbench_3d != null:
+				special_workbench_3d.set_train_bolts_state(_train_active_slot, _train_hit_mask)
 			_update_progress(0, TRAIN_TARGET_HITS)
+		"train_steam", "drone_cod":
+			_bar_cursor = 0.08
+			_bar_dir = 1.0
+			_bar_speed = (0.92 if minigame_kind == "train_steam" else 0.98) * minf(1.45, 0.90 + day_mult * 0.15)
+			_bar_green_half = clampf(0.18 * patch_mult, 0.14, 0.34)
+			_bar_gold_half = clampf(_bar_green_half * 0.28, 0.04, 0.10)
+			if special_workbench_3d != null:
+				special_workbench_3d.set_timing_bar_state(_bar_cursor, _bar_green_half, _bar_gold_half)
+			_update_progress(0, 1)
 		"heli_rotor":
 			_heli_locks = 0
 			_heli_angle = 0.0
-			_heli_bolt_angles = [0.0, TAU / 3.0, TAU * 2.0 / 3.0]
-			_heli_bolt_locked = [false, false, false]
-			_heli_miss_cd = 0.0
-			_heli_hit_flash = 0.0
-			_action_row.visible = true
-			_btn_center.visible = true
-			_btn_center.text = "KUNCI BAUT!"
-			_btn_center.add_theme_stylebox_override("normal", _make_btn_sb(Palette.UI_AMBER, Palette.UI_AMBER_DARK, 5))
+			_heli_bolt_angles = [0.0, PI]
+			_heli_bolt_locked = [false, false]
+			if special_workbench_3d != null:
+				special_workbench_3d.set_heli_rotor_state(_heli_angle, _heli_bolt_locked, _heli_zone_half_rad)
 			_update_progress(0, HELI_TARGET_LOCKS)
+		"heli_balance", "plane_crank":
+			_alt_strokes = 0
+			_alt_expect_left = true
+			_plane_prop_angle = 0.0
+			if special_workbench_3d != null:
+				special_workbench_3d.set_alt_state(_alt_strokes, ALT_TARGET_STROKES, _alt_expect_left)
+			_update_progress(0, ALT_TARGET_STROKES)
 		"drone_tape":
 			_drone_tapes = 0
-			_drone_crack_fixed = [false, false, false, false, false]
-			_drone_offset = Vector2.ZERO
-			_drone_bump = Vector2.ZERO
+			_drone_crack_fixed = [false, false, false]
+			if special_workbench_3d != null:
+				special_workbench_3d.set_drone_tape_state(_drone_crack_fixed)
 			_update_progress(0, DRONE_TARGET_TAPES)
 		"plane_launch":
-			_plane_strokes = 0
-			_plane_expect_left = true
-			_plane_ready_launch = false
+			_plane_power = 0.0
 			_plane_prop_angle = 0.0
-			_plane_cough_t = 0.0
-			_action_row.visible = true
-			_btn_left.visible = true
-			_btn_right.visible = true
-			_refresh_plane_buttons()
-			_update_progress(0, PLANE_TARGET_STROKES + 1)
+			if special_workbench_3d != null:
+				special_workbench_3d.set_plane_launch_state(0.0, false, 0.0, _plane_zone_min, _plane_zone_max)
+			_update_progress(0, 100)
 		"ship_leaks":
 			_ship_plugs = 0
-			_ship_wave = 1
-			_ship_flood = 0.0
-			_ship_leak_active = [true, true, false, false, false]
-			_ship_leak_plugged = [false, false, false, false, false]
+			_ship_leak_plugged = [false, false, false]
+			if special_workbench_3d != null:
+				special_workbench_3d.set_ship_leaks_state(_ship_leak_plugged)
 			_update_progress(0, SHIP_TARGET_PLUGS)
-
-	visible = true
-	set_process(true)
-	_canvas.queue_redraw()
+		"ship_bail":
+			_ship_bail_pct = 0.0
+			if special_workbench_3d != null:
+				special_workbench_3d.set_ship_bail_state(0.0, false)
+			_update_progress(0, 100)
+	_update_target_badge()
 
 
 func deactivate() -> void:
 	_is_running = false
+	reset_hold_state()
+	if _target_badge != null:
+		_target_badge.visible = false
+	if special_workbench_3d != null:
+		special_workbench_3d.hide_all()
 	visible = false
 	set_process(false)
+
+
+func reset_hold_state() -> void:
+	_center_hold_active = false
+	_center_hold_elapsed = 0.0
+	_throttle_dragging = false
 
 
 func is_running() -> bool:
 	return _is_running
 
 
+func _roll_double_action() -> bool:
+	var chance: float = GameManager.get_double_bolt_chance() if GameManager != null else 0.0
+	return chance > 0.0 and _rng.randf() < chance
+
+
+func debug_jump_to_stage(stage_num: int) -> void:
+	if not _is_running:
+		return
+	_enter_substage(clampi(stage_num, 1, 2))
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible:
+		reset_hold_state()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		reset_hold_state()
+
+
 func _update_progress(cur: int, total: int) -> void:
-	_progress_lbl.text = "%d / %d" % [cur, total]
+	if minigame_kind in ["plane_launch", "ship_bail"]:
+		_progress_lbl.text = "%d%%" % cur
+	else:
+		_progress_lbl.text = "%d / %d" % [cur, total]
 
 
 func _show_feedback(txt: String, col: Color) -> void:
-	_feedback_text = txt
-	_feedback_col = col
-	_feedback_t = 0.65
+	_feedback_t = 0.62
+	if _feedback_lbl != null:
+		_feedback_lbl.text = txt
+		_feedback_lbl.add_theme_color_override("font_color", col)
+		_feedback_lbl.pivot_offset = _feedback_lbl.size * 0.5
+		_feedback_lbl.scale = Vector2(1.25, 1.25)
+		_feedback_lbl.modulate.a = 1.0
+		_feedback_lbl.visible = true
 
 
-func _finish_success() -> void:
+func _advance_stage() -> void:
 	if not _is_running:
 		return
-	var perfect: bool = (_mistakes == 0)
-	var vid: String = vehicle_id
-	deactivate()
-	minigame_completed.emit(vid, perfect)
+	if current_stage_num == 1:
+		substage_completed.emit(vehicle_id, 1)
+		_enter_substage(2)
+		_show_feedback("LANJUT 2/2!", Palette.UI_EMERALD_DARK)
+	else:
+		var perfect: bool = (_mistakes == 0)
+		var vid: String = vehicle_id
+		deactivate()
+		minigame_completed.emit(vid, perfect)
 
 
-func _finish_fail() -> void:
-	if not _is_running:
-		return
-	var vid: String = vehicle_id
-	deactivate()
-	minigame_failed.emit(vid)
+func _register_mistake(msg: String) -> void:
+	_mistakes += 1
+	_freeze_t = 0.28
+	_show_feedback(msg, Palette.UI_CORAL)
+	if special_workbench_3d != null:
+		special_workbench_3d.trigger_error_shake()
+	if AudioManager != null:
+		AudioManager.play_sfx("ui_click", 0.62)
+	if GameManager != null:
+		GameManager.vibrate_ms(35)
+	mistake_occurred.emit(vehicle_id, msg)
 
 
 func _process(delta: float) -> void:
 	if not _is_running:
 		return
 	_anim_t += delta
-	_time_left = maxf(0.0, _time_left - delta)
-	_timer_bar.value = _time_left
-	if _time_left <= 4.0:
-		_sb_bar_fill.bg_color = Palette.UI_CORAL
-	elif _time_left <= 8.0:
-		_sb_bar_fill.bg_color = Palette.UI_AMBER
-	else:
-		_sb_bar_fill.bg_color = Palette.UI_EMERALD
-
 	if _feedback_t > 0.0:
 		_feedback_t = maxf(0.0, _feedback_t - delta)
-
-	match minigame_kind:
-		"train_bolts":
-			_train_pop_phase += delta * 6.0
-			_train_mallet_t = maxf(0.0, _train_mallet_t - delta)
-			_train_shake_t = maxf(0.0, _train_shake_t - delta)
-		"heli_rotor":
-			var spd: float = 2.15 + float(_heli_locks) * 0.55
-			_heli_angle = wrapf(_heli_angle + delta * spd, 0.0, TAU)
-			_heli_miss_cd = maxf(0.0, _heli_miss_cd - delta)
-			_heli_hit_flash = maxf(0.0, _heli_hit_flash - delta)
-		"drone_tape":
-			var reduced: bool = GameManager != null and GameManager.is_reduced_motion()
-			if not reduced:
-				_drone_offset = Vector2(sin(_anim_t * 2.1) * 34.0, cos(_anim_t * 3.1) * 18.0)
-			else:
-				_drone_offset = Vector2.ZERO
-			_drone_bump = _drone_bump.lerp(Vector2.ZERO, minf(1.0, delta * 12.0))
-		"plane_launch":
-			var p_spd: float = 5.0 + float(_plane_strokes) * 2.6 + (10.0 if _plane_ready_launch else 0.0)
-			_plane_prop_angle = wrapf(_plane_prop_angle + delta * p_spd, 0.0, TAU)
-			_plane_cough_t = maxf(0.0, _plane_cough_t - delta)
-		"ship_leaks":
-			var active_open: int = 0
-			for i: int in 5:
-				if _ship_leak_active[i] and not _ship_leak_plugged[i]:
-					active_open += 1
-			_ship_flood = clampf(_ship_flood + float(active_open) * 0.022 * delta, 0.0, 1.0)
-			if _ship_flood >= 1.0:
-				_finish_fail()
-				return
-
-	if _time_left <= 0.0:
-		_finish_fail()
+		if _feedback_lbl != null:
+			_feedback_lbl.scale = _feedback_lbl.scale.lerp(Vector2.ONE, minf(1.0, delta * 14.0))
+			_feedback_lbl.modulate.a = clampf(_feedback_t / 0.25, 0.0, 1.0)
+			if _feedback_t <= 0.0:
+				_feedback_lbl.visible = false
+	if _freeze_t > 0.0:
+		_freeze_t = maxf(0.0, _freeze_t - delta)
 		return
 
-	_canvas.queue_redraw()
+	match minigame_kind:
+		"train_steam", "drone_cod":
+			_bar_cursor += _bar_dir * _bar_speed * delta
+			if _bar_cursor >= 1.0:
+				_bar_cursor = 1.0 - (_bar_cursor - 1.0)
+				_bar_dir = -1.0
+			elif _bar_cursor <= 0.0:
+				_bar_cursor = -_bar_cursor
+				_bar_dir = 1.0
+			if special_workbench_3d != null:
+				special_workbench_3d.set_timing_bar_state(_bar_cursor, _bar_green_half, _bar_gold_half)
+		"heli_rotor":
+			var spd: float = 2.65 + float(_heli_locks) * 0.45
+			_heli_angle = wrapf(_heli_angle + delta * spd, 0.0, TAU)
+			if special_workbench_3d != null:
+				special_workbench_3d.set_heli_rotor_state(_heli_angle, _heli_bolt_locked, _heli_zone_half_rad)
+		"plane_launch":
+			_plane_prop_angle = wrapf(_plane_prop_angle + delta * (12.0 + _plane_power * 22.0), 0.0, TAU)
+			if _center_hold_active:
+				_center_hold_elapsed += delta
+				if _center_hold_elapsed >= 0.14:
+					var comp_mult: float = GameManager.get_compressor_rate_multiplier() if GameManager != null else 1.0
+					_plane_power += PLANE_LAUNCH_HOLD_RATE * comp_mult * delta
+					_update_progress(int(round(clampf(_plane_power, 0.0, 1.0) * 100.0)), 100)
+					if _plane_power > _plane_zone_max + 0.06:
+						_plane_power = 0.0
+						reset_hold_state()
+						_update_progress(0, 100)
+						_register_mistake("KELEWAT!")
+						if AudioManager != null:
+							AudioManager.play_sfx("tire_pop", 1.1, -4.0)
+			if special_workbench_3d != null:
+				special_workbench_3d.set_plane_launch_state(_plane_power, _center_hold_active or _throttle_dragging, _plane_prop_angle, _plane_zone_min, _plane_zone_max)
+		"ship_bail":
+			if special_workbench_3d != null:
+				special_workbench_3d.set_ship_bail_state(_ship_bail_pct, false)
+	_update_target_badge()
+
+
+func _update_target_badge() -> void:
+	if _target_badge != null:
+		_target_badge.visible = false
+
+
+# --- Projected Screen Coordinate Mapping (exact Stage1Bolts pattern) ---
+
+func _map_vp_pos(raw_p: Vector2) -> Vector2:
+	if special_workbench_3d == null or workbench_rect_control == null:
+		return raw_p
+	var vp: Viewport = special_workbench_3d.get_viewport()
+	if vp == null:
+		return raw_p
+	var vp_size := Vector2(vp.size)
+	if vp_size.x <= 10.0 or vp_size.y <= 10.0:
+		return raw_p
+	var rect_pos: Vector2 = workbench_rect_control.position
+	var rect_sz: Vector2 = workbench_rect_control.size
+	return rect_pos + Vector2(raw_p.x / vp_size.x * rect_sz.x, raw_p.y / vp_size.y * rect_sz.y)
 
 
 # --- Input Routing ---
 
-func _on_canvas_gui_input(event: InputEvent) -> void:
+func _on_hit_layer_gui_input(event: InputEvent) -> void:
 	if not _is_running:
+		return
+
+	# Gestur seret-geser khusus untuk tuas gas pesawat (V11 2/2 plane_launch)
+	if minigame_kind == "plane_launch":
+		if event is InputEventScreenTouch:
+			var st: InputEventScreenTouch = event as InputEventScreenTouch
+			if st.pressed:
+				_begin_throttle_drag(st.position)
+			else:
+				_end_throttle_drag()
+			_hit_layer.accept_event()
+		elif event is InputEventScreenDrag and _throttle_dragging:
+			_update_throttle_drag((event as InputEventScreenDrag).position)
+			_hit_layer.accept_event()
+		elif event is InputEventMouseButton:
+			var mb: InputEventMouseButton = event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT:
+				if mb.pressed:
+					_begin_throttle_drag(mb.position)
+				else:
+					_end_throttle_drag()
+				_hit_layer.accept_event()
+		elif event is InputEventMouseMotion and _throttle_dragging:
+			_update_throttle_drag((event as InputEventMouseMotion).position)
+			_hit_layer.accept_event()
+		return
+
+	if _freeze_t > 0.0:
 		return
 	var tap_pos := Vector2(-1.0, -1.0)
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
@@ -469,468 +629,362 @@ func _on_canvas_gui_input(event: InputEvent) -> void:
 			tap_pos = mb.position
 	if tap_pos.x < 0.0:
 		return
-	_canvas.accept_event()
+	_hit_layer.accept_event()
 
 	match minigame_kind:
 		"train_bolts":
 			_handle_train_tap(tap_pos)
-		"heli_rotor":
-			_on_center_button_pressed()
+		"train_steam", "drone_cod", "heli_rotor":
+			_on_center_button_down()
+		"heli_balance":
+			_handle_heli_balance_tap(tap_pos)
+		"plane_crank":
+			_handle_plane_crank_tap(tap_pos)
 		"drone_tape":
 			_handle_drone_tap(tap_pos)
 		"ship_leaks":
 			_handle_ship_tap(tap_pos)
+		"ship_bail":
+			_handle_ship_bail_tap(tap_pos)
+
+
+func _begin_throttle_drag(pos: Vector2) -> void:
+	if _freeze_t > 0.0:
+		return
+	var tp: Vector2 = _map_vp_pos(special_workbench_3d.get_plane_throttle_screen_pos()) if (special_workbench_3d != null and special_workbench_3d.camera != null) else Vector2(size.x * 0.80, size.y * 0.55)
+	if pos.distance_to(tp) <= 135.0 or pos.x >= size.x * 0.56:
+		_throttle_dragging = true
+		_drag_start_y = pos.y
+		_drag_start_power = _plane_power
+		if AudioManager != null:
+			AudioManager.play_sfx("pump_tick", 0.95 + _plane_power * 0.4, -4.5)
+
+
+func _update_throttle_drag(pos: Vector2) -> void:
+	if _freeze_t > 0.0:
+		return
+	var delta_up: float = (_drag_start_y - pos.y) / 130.0
+	_plane_power = clampf(_drag_start_power + delta_up, 0.0, 1.0)
+	_update_progress(int(round(_plane_power * 100.0)), 100)
+	if special_workbench_3d != null:
+		special_workbench_3d.set_plane_launch_state(_plane_power, true, _plane_prop_angle, _plane_zone_min, _plane_zone_max)
+	if _plane_power > _plane_zone_max + 0.08:
+		_plane_power = 0.0
+		_throttle_dragging = false
+		_update_progress(0, 100)
+		_register_mistake("KELEWAT!")
+		if AudioManager != null:
+			AudioManager.play_sfx("tire_pop", 1.1, -4.0)
+
+
+func _end_throttle_drag() -> void:
+	if not _throttle_dragging:
+		return
+	_throttle_dragging = false
+	if _plane_power >= _plane_zone_min and _plane_power <= _plane_zone_max + 0.06:
+		if AudioManager != null:
+			AudioManager.play_sfx("plane_zoom", 1.12)
+		_advance_stage()
+
+
+func _handle_heli_balance_tap(pos: Vector2) -> void:
+	var lp: Vector2 = _map_vp_pos(special_workbench_3d.get_heli_pad_screen_pos(true)) if (special_workbench_3d != null and special_workbench_3d.camera != null) else Vector2(size.x * 0.25, size.y * 0.42)
+	var rp: Vector2 = _map_vp_pos(special_workbench_3d.get_heli_pad_screen_pos(false)) if (special_workbench_3d != null and special_workbench_3d.camera != null) else Vector2(size.x * 0.75, size.y * 0.42)
+	var dl: float = pos.distance_to(lp)
+	var dr: float = pos.distance_to(rp)
+	if minf(dl, dr) <= 135.0:
+		_on_alt_button_pressed(dl <= dr)
+	else:
+		_on_alt_button_pressed(pos.x < size.x * 0.5)
+
+
+func _handle_plane_crank_tap(pos: Vector2) -> void:
+	var lp: Vector2 = _map_vp_pos(special_workbench_3d.get_plane_lever_screen_pos(true)) if (special_workbench_3d != null and special_workbench_3d.camera != null) else Vector2(size.x * 0.26, size.y * 0.58)
+	var rp: Vector2 = _map_vp_pos(special_workbench_3d.get_plane_lever_screen_pos(false)) if (special_workbench_3d != null and special_workbench_3d.camera != null) else Vector2(size.x * 0.74, size.y * 0.58)
+	var dl: float = pos.distance_to(lp)
+	var dr: float = pos.distance_to(rp)
+	if minf(dl, dr) <= 120.0:
+		_on_alt_button_pressed(dl <= dr)
+	else:
+		_on_alt_button_pressed(pos.x < size.x * 0.5)
+
+
+func _handle_ship_bail_tap(pos: Vector2) -> void:
+	var pp: Vector2 = _map_vp_pos(special_workbench_3d.get_ship_pump_screen_pos()) if (special_workbench_3d != null and special_workbench_3d.camera != null) else Vector2(size.x * 0.68, size.y * 0.42)
+	if pos.distance_to(pp) <= 145.0 or pos.x >= size.x * 0.42:
+		_on_center_button_down()
+		reset_hold_state()
+	else:
+		_show_feedback("TAP POMPA!", Palette.UI_AMBER_DARK)
+
+
+func _on_center_button_down() -> void:
+	if not _is_running or _freeze_t > 0.0:
+		return
+	match minigame_kind:
+		"train_steam", "drone_cod":
+			_trigger_timing_bar_tap()
+		"heli_rotor":
+			_trigger_heli_lock()
+		"plane_launch":
+			_center_hold_active = true
+			_center_hold_elapsed = 0.0
+			_plane_power += PLANE_LAUNCH_TAP_BURST
+			_update_progress(int(round(clampf(_plane_power, 0.0, 1.0) * 100.0)), 100)
+			if AudioManager != null:
+				AudioManager.play_sfx("pump_tick", 0.95 + _plane_power * 0.45, -3.5)
+			if _plane_power > _plane_zone_max + 0.06:
+				_plane_power = 0.0
+				reset_hold_state()
+				_update_progress(0, 100)
+				_register_mistake("KELEWAT!")
+		"ship_bail":
+			_center_hold_active = true
+			_center_hold_elapsed = 0.0
+			_ship_bail_pct = minf(1.0, _ship_bail_pct + _ship_bail_tap_gain)
+			_update_progress(int(round(_ship_bail_pct * 100.0)), 100)
+			if special_workbench_3d != null:
+				special_workbench_3d.trigger_ship_bail_stroke()
+			if AudioManager != null:
+				AudioManager.play_sfx("water_plug", 0.92 + _ship_bail_pct * 0.35, -3.5)
+			_show_feedback("BYUR!", Palette.UI_EMERALD_DARK)
+			if _ship_bail_pct >= 1.0:
+				_advance_stage()
+
+
+func _on_center_button_up() -> void:
+	if not _is_running:
+		return
+	if minigame_kind == "plane_launch" and _center_hold_active:
+		reset_hold_state()
+		if _plane_power >= _plane_zone_min and _plane_power <= _plane_zone_max + 0.06:
+			if AudioManager != null:
+				AudioManager.play_sfx("plane_zoom", 1.12)
+			_advance_stage()
+	elif minigame_kind == "ship_bail":
+		reset_hold_state()
+
+
+func _trigger_timing_bar_tap() -> void:
+	var dist: float = absf(_bar_cursor - 0.5)
+	if dist <= _bar_green_half:
+		if special_workbench_3d != null:
+			special_workbench_3d.trigger_timing_slam()
+		if dist <= _bar_gold_half:
+			if AudioManager != null:
+				AudioManager.play_sfx("patch_perfect")
+			_show_feedback("PERFECT!", Palette.ACCENT_GOLD)
+		else:
+			if AudioManager != null:
+				AudioManager.play_sfx("tape_slap" if minigame_kind == "drone_cod" else "patch_good")
+			_show_feedback("PAS!" if minigame_kind == "train_steam" else "RAPAT!", Palette.UI_EMERALD_DARK)
+		_advance_stage()
+	else:
+		_register_mistake("MELESET!")
 
 
 func _train_slot_pos(slot_idx: int) -> Vector2:
-	var w: float = maxf(240.0, _canvas.size.x)
-	var h: float = maxf(180.0, _canvas.size.y)
+	if special_workbench_3d != null and special_workbench_3d.camera != null:
+		return _map_vp_pos(special_workbench_3d.get_train_slot_screen_pos(slot_idx))
+	var w: float = maxf(240.0, size.x)
+	var h: float = maxf(180.0, size.y)
 	var pad_x: float = w * 0.14
-	var span_x: float = w - pad_x * 2.0
-	return Vector2(pad_x + span_x * float(slot_idx) / 3.0, h * 0.56)
+	return Vector2(pad_x + (w - pad_x * 2.0) * float(slot_idx) / 3.0, h * 0.58)
 
 
 func _handle_train_tap(pos: Vector2) -> void:
 	var best_slot: int = -1
 	var best_d: float = 9999.0
 	for i: int in 4:
-		var sp: Vector2 = _train_slot_pos(i)
-		var d: float = pos.distance_to(sp - Vector2(0.0, 18.0))
+		var d: float = pos.distance_to(_train_slot_pos(i))
 		if d < best_d:
 			best_d = d
 			best_slot = i
-	if best_slot == _train_active_slot and best_d <= 86.0:
+	if best_slot == _train_active_slot and best_d <= 92.0:
 		_hit_train_active_slot()
 	else:
-		_mistakes += 1
-		_train_shake_t = 0.25
-		_show_feedback("MELESET!", Palette.UI_CORAL)
-		if AudioManager != null:
-			AudioManager.play_sfx("ui_click", 0.65)
+		_register_mistake("MELESET!")
 
 
 func _hit_train_active_slot() -> void:
-	_train_mallet_slot = _train_active_slot
-	_train_mallet_t = 0.24
-	_train_hits += 1
+	_train_hit_mask[_train_active_slot] = true
+	if special_workbench_3d != null:
+		special_workbench_3d.trigger_train_hit(_train_active_slot)
+	var gained: int = 2 if (_train_hits + 1 < TRAIN_TARGET_HITS and _roll_double_action()) else 1
+	_train_hits = mini(TRAIN_TARGET_HITS, _train_hits + gained)
 	if AudioManager != null:
-		AudioManager.play_sfx("metal_clang", 0.95 + float(_train_hits) * 0.08)
+		AudioManager.play_sfx("metal_clang", 0.95 + float(_train_hits) * 0.10)
 	if GameManager != null:
-		GameManager.vibrate_ms(30)
-	var shouts: Array[String] = ["KLANG!", "DUK!", "PEYOT!", "JEBRET!", "AMAN BOS!"]
-	_show_feedback(shouts[mini(_train_hits - 1, shouts.size() - 1)], Palette.UI_EMERALD_DARK)
+		GameManager.vibrate_ms(26)
+	var shouts: Array[String] = ["KLANG!", "DUK!", "AMAN BOS!"]
+	_show_feedback("DOBEL KLANG!" if gained == 2 else shouts[mini(_train_hits - 1, shouts.size() - 1)], Palette.ACCENT_GOLD if gained == 2 else Palette.UI_EMERALD_DARK)
 	_update_progress(_train_hits, TRAIN_TARGET_HITS)
 	if _train_hits >= TRAIN_TARGET_HITS:
-		_finish_success()
+		_advance_stage()
 		return
 	var next_s: int = _train_active_slot
 	while next_s == _train_active_slot:
 		next_s = _rng.randi_range(0, 3)
 	_train_active_slot = next_s
-	_train_pop_phase = 0.0
+	if special_workbench_3d != null:
+		special_workbench_3d.set_train_bolts_state(_train_active_slot, _train_hit_mask)
 
 
-func _on_center_button_pressed() -> void:
-	if not _is_running:
-		return
-	if minigame_kind == "plane_launch" and _plane_ready_launch:
-		if AudioManager != null:
-			AudioManager.play_sfx("plane_zoom", 1.15)
-		if GameManager != null:
-			GameManager.vibrate_ms(60)
-		_finish_success()
-		return
-	if minigame_kind != "heli_rotor":
-		return
-	if _heli_miss_cd > 0.0:
-		return
-
+func _trigger_heli_lock() -> void:
 	var target_ang: float = PI * 0.5
 	var caught_idx: int = -1
-	for i: int in 3:
+	for i: int in 2:
 		if _heli_bolt_locked[i]:
 			continue
 		var cur_ang: float = wrapf(_heli_angle + _heli_bolt_angles[i], 0.0, TAU)
-		var diff: float = absf(angle_difference(cur_ang, target_ang))
-		if diff <= HELI_ZONE_HALF_RAD:
+		if absf(angle_difference(cur_ang, target_ang)) <= _heli_zone_half_rad:
 			caught_idx = i
 			break
-
 	if caught_idx != -1:
 		_heli_bolt_locked[caught_idx] = true
 		_heli_locks += 1
-		_heli_hit_flash = 0.25
+		var doubled: bool = false
+		if _heli_locks < HELI_TARGET_LOCKS and _roll_double_action():
+			var other_idx: int = 1 - caught_idx
+			if not _heli_bolt_locked[other_idx]:
+				_heli_bolt_locked[other_idx] = true
+				_heli_locks += 1
+				doubled = true
+		if special_workbench_3d != null:
+			special_workbench_3d.set_heli_rotor_state(_heli_angle, _heli_bolt_locked, _heli_zone_half_rad)
+			special_workbench_3d.trigger_heli_lock()
 		if AudioManager != null:
-			AudioManager.play_sfx("wrench_tap", 1.05 + float(_heli_locks) * 0.14)
+			AudioManager.play_sfx("wrench_tap", 1.05 + float(_heli_locks) * 0.16)
 		if GameManager != null:
-			GameManager.vibrate_ms(35)
-		_show_feedback("KLEK! MANTAP!" if _heli_locks < HELI_TARGET_LOCKS else "KIPAS AMAN!", Palette.UI_EMERALD_DARK)
+			GameManager.vibrate_ms(30)
+		_show_feedback("DOBEL KLEK!" if doubled else ("KLEK!" if _heli_locks < HELI_TARGET_LOCKS else "KIPAS AMAN!"), Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
 		_update_progress(_heli_locks, HELI_TARGET_LOCKS)
 		if _heli_locks >= HELI_TARGET_LOCKS:
-			_finish_success()
+			_advance_stage()
 	else:
-		_mistakes += 1
-		_heli_miss_cd = 0.24
-		_show_feedback("KECEPETAN!", Palette.UI_CORAL)
+		_register_mistake("KECEPETAN!")
+
+
+func _refresh_alt_buttons() -> void:
+	var l_txt: String = "KIRI" if minigame_kind == "heli_balance" else "POMPA"
+	var r_txt: String = "KANAN" if minigame_kind == "heli_balance" else "ENGKOL"
+	_btn_left.text = ">> %s <<" % l_txt if _alt_expect_left else l_txt
+	_btn_right.text = r_txt if _alt_expect_left else ">> %s <<" % r_txt
+	_set_btn_palette(
+		_btn_left,
+		Palette.UI_EMERALD if _alt_expect_left else Palette.UI_SAND_BTN,
+		Palette.UI_EMERALD_DARK if _alt_expect_left else Palette.UI_SAND_LIP,
+		Palette.FLOUR_WHITE if _alt_expect_left else Palette.UI_ESPRESSO
+	)
+	_set_btn_palette(
+		_btn_right,
+		Palette.UI_SAND_BTN if _alt_expect_left else Palette.UI_CORAL,
+		Palette.UI_SAND_LIP if _alt_expect_left else Palette.UI_CORAL_DARK,
+		Palette.UI_ESPRESSO if _alt_expect_left else Palette.FLOUR_WHITE
+	)
+
+
+func _on_alt_button_pressed(is_left: bool) -> void:
+	if not _is_running or _freeze_t > 0.0:
+		return
+	if not (minigame_kind in ["heli_balance", "plane_crank"]):
+		return
+	if is_left == _alt_expect_left:
+		var gained: int = 2 if (_alt_strokes + 1 < ALT_TARGET_STROKES and _roll_double_action()) else 1
+		_alt_strokes = mini(ALT_TARGET_STROKES, _alt_strokes + gained)
+		_alt_expect_left = not _alt_expect_left
+		if special_workbench_3d != null:
+			special_workbench_3d.trigger_alt_stroke(is_left)
+			special_workbench_3d.set_alt_state(_alt_strokes, ALT_TARGET_STROKES, _alt_expect_left)
 		if AudioManager != null:
-			AudioManager.play_sfx("ui_click", 0.6)
+			AudioManager.play_sfx("pump_tick" if minigame_kind == "plane_crank" else "wrench_tap", 0.92 + float(_alt_strokes) * 0.10)
+		if GameManager != null:
+			GameManager.vibrate_ms(22)
+		_show_feedback("DOBEL!" if gained == 2 else ("SIP!" if is_left else "BRUM!"), Palette.ACCENT_GOLD if gained == 2 else Palette.UI_EMERALD_DARK)
+		_update_progress(_alt_strokes, ALT_TARGET_STROKES)
+		_refresh_alt_buttons()
+		_update_target_badge()
+		if _alt_strokes >= ALT_TARGET_STROKES:
+			_advance_stage()
+	else:
+		_register_mistake("SALAH SISI!")
 
 
 func _drone_crack_screen_pos(idx: int) -> Vector2:
-	var c: Vector2 = _canvas.size * 0.5 + _drone_offset + _drone_bump
-	var sc: float = clampf(minf(_canvas.size.x / 360.0, _canvas.size.y / 220.0), 0.72, 1.15)
-	return c + _drone_crack_offsets[idx] * sc
+	if special_workbench_3d != null and special_workbench_3d.camera != null:
+		return _map_vp_pos(special_workbench_3d.get_drone_crack_screen_pos(idx))
+	return size * 0.5
 
 
 func _handle_drone_tap(pos: Vector2) -> void:
-	for i: int in 5:
+	for i: int in 3:
 		if _drone_crack_fixed[i]:
 			continue
-		var cp: Vector2 = _drone_crack_screen_pos(i)
-		if pos.distance_to(cp) <= 44.0:
+		if pos.distance_to(_drone_crack_screen_pos(i)) <= 66.0:
 			_fix_drone_crack(i)
 			return
-	_mistakes += 1
-	_show_feedback("MELESET!", Palette.UI_CORAL)
-	if AudioManager != null:
-		AudioManager.play_sfx("ui_click", 0.7)
+	_register_mistake("MELESET!")
 
 
 func _fix_drone_crack(idx: int) -> void:
 	_drone_crack_fixed[idx] = true
 	_drone_tapes += 1
-	_drone_bump = Vector2(_rng.randf_range(-16.0, 16.0), _rng.randf_range(-10.0, 10.0))
+	var doubled: bool = false
+	if _drone_tapes < DRONE_TARGET_TAPES and _roll_double_action():
+		for j: int in 3:
+			if not _drone_crack_fixed[j]:
+				_drone_crack_fixed[j] = true
+				_drone_tapes += 1
+				doubled = true
+				break
+	if special_workbench_3d != null:
+		special_workbench_3d.set_drone_tape_state(_drone_crack_fixed)
+		special_workbench_3d.trigger_drone_bump(idx)
 	if AudioManager != null:
-		AudioManager.play_sfx("tape_slap", 0.92 + float(_drone_tapes) * 0.07)
+		AudioManager.play_sfx("tape_slap", 0.92 + float(_drone_tapes) * 0.10)
 	if GameManager != null:
 		GameManager.vibrate_ms(26)
-	_show_feedback("COD AMAN!" if idx == 4 else "SRAAAK! PLAK!", Palette.UI_EMERALD_DARK)
+	_show_feedback("DOBEL LAKBAN!" if doubled else ("SRAAAK!" if idx < 2 else "COD AMAN!"), Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
 	_update_progress(_drone_tapes, DRONE_TARGET_TAPES)
 	if _drone_tapes >= DRONE_TARGET_TAPES:
-		_finish_success()
-
-
-func _refresh_plane_buttons() -> void:
-	if _plane_ready_launch:
-		_btn_left.visible = false
-		_btn_right.visible = false
-		_btn_center.visible = true
-		_btn_center.text = "LEPAS LANDAS!"
-		_btn_center.add_theme_stylebox_override("normal", _make_btn_sb(Palette.UI_AMBER, Palette.UI_AMBER_DARK, 6))
-		return
-	_btn_center.visible = false
-	_btn_left.visible = true
-	_btn_right.visible = true
-	_btn_left.text = ">> POMPA <<" if _plane_expect_left else "POMPA"
-	_btn_right.text = "ENGKOL" if _plane_expect_left else ">> ENGKOL <<"
-	var l_ink: Color = Palette.FLOUR_WHITE if _plane_expect_left else Palette.UI_ESPRESSO
-	var r_ink: Color = Palette.UI_ESPRESSO if _plane_expect_left else Palette.FLOUR_WHITE
-	_btn_left.add_theme_color_override("font_color", l_ink)
-	_btn_left.add_theme_color_override("font_hover_color", l_ink)
-	_btn_left.add_theme_color_override("font_pressed_color", l_ink)
-	_btn_left.add_theme_color_override("font_focus_color", l_ink)
-	_btn_right.add_theme_color_override("font_color", r_ink)
-	_btn_right.add_theme_color_override("font_hover_color", r_ink)
-	_btn_right.add_theme_color_override("font_pressed_color", r_ink)
-	_btn_right.add_theme_color_override("font_focus_color", r_ink)
-	_btn_left.add_theme_stylebox_override("normal", _make_btn_sb(Palette.UI_EMERALD if _plane_expect_left else Palette.UI_SAND_BTN, Palette.UI_EMERALD_DARK if _plane_expect_left else Palette.UI_SAND_LIP, 5))
-	_btn_right.add_theme_stylebox_override("normal", _make_btn_sb(Palette.UI_SAND_BTN if _plane_expect_left else Palette.UI_CORAL, Palette.UI_SAND_LIP if _plane_expect_left else Palette.UI_CORAL_DARK, 5))
-
-
-func _on_plane_button_pressed(is_left: bool) -> void:
-	if not _is_running or minigame_kind != "plane_launch" or _plane_ready_launch:
-		return
-	if is_left == _plane_expect_left:
-		_plane_strokes += 1
-		_plane_expect_left = not _plane_expect_left
-		if AudioManager != null:
-			AudioManager.play_sfx("pump_tick", 0.90 + float(_plane_strokes) * 0.08)
-		if GameManager != null:
-			GameManager.vibrate_ms(22)
-		_show_feedback("BREM!" if is_left else "BRUM!", Palette.UI_EMERALD_DARK)
-		_update_progress(_plane_strokes, PLANE_TARGET_STROKES + 1)
-		if _plane_strokes >= PLANE_TARGET_STROKES:
-			_plane_ready_launch = true
-			_show_feedback("SIAP TERBANG!", Palette.UI_AMBER_DARK)
-		_refresh_plane_buttons()
-	else:
-		_mistakes += 1
-		_plane_cough_t = 0.28
-		_show_feedback("UHUK! SALAH!", Palette.UI_CORAL)
-		if AudioManager != null:
-			AudioManager.play_sfx("ui_click", 0.6)
+		_advance_stage()
 
 
 func _ship_leak_screen_pos(idx: int) -> Vector2:
-	var n: Vector2 = _ship_leak_norm_pos[idx]
-	return Vector2(n.x * _canvas.size.x, n.y * _canvas.size.y)
+	if special_workbench_3d != null and special_workbench_3d.camera != null:
+		return _map_vp_pos(special_workbench_3d.get_ship_leak_screen_pos(idx))
+	return Vector2((0.26 + float(idx) * 0.24) * size.x, 0.50 * size.y)
 
 
 func _handle_ship_tap(pos: Vector2) -> void:
-	for i: int in 5:
-		if not _ship_leak_active[i] or _ship_leak_plugged[i]:
+	for i: int in 3:
+		if _ship_leak_plugged[i]:
 			continue
-		if pos.distance_to(_ship_leak_screen_pos(i)) <= 46.0:
+		if pos.distance_to(_ship_leak_screen_pos(i)) <= 66.0:
 			_plug_ship_leak(i)
 			return
-	_mistakes += 1
-	_show_feedback("BYUR! MELESET!", Palette.UI_CORAL)
-	if AudioManager != null:
-		AudioManager.play_sfx("ui_click", 0.65)
+	_register_mistake("BYUR! MELESET!")
 
 
 func _plug_ship_leak(idx: int) -> void:
 	_ship_leak_plugged[idx] = true
 	_ship_plugs += 1
-	_ship_flood = maxf(0.0, _ship_flood - 0.14)
+	var doubled: bool = false
+	if _ship_plugs < SHIP_TARGET_PLUGS and _roll_double_action():
+		for j: int in 3:
+			if not _ship_leak_plugged[j]:
+				_ship_leak_plugged[j] = true
+				_ship_plugs += 1
+				doubled = true
+				break
+	if special_workbench_3d != null:
+		special_workbench_3d.set_ship_leaks_state(_ship_leak_plugged)
+		special_workbench_3d.trigger_ship_plug(idx)
 	if AudioManager != null:
-		AudioManager.play_sfx("water_plug", 0.90 + float(_ship_plugs) * 0.08)
+		AudioManager.play_sfx("water_plug", 0.92 + float(_ship_plugs) * 0.10)
 	if GameManager != null:
-		GameManager.vibrate_ms(32)
-	_show_feedback("PLOP! MAMPET!", Palette.UI_EMERALD_DARK)
+		GameManager.vibrate_ms(28)
+	_show_feedback("DOBEL SUMBAT!" if doubled else "PLOP! MAMPET!", Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
 	_update_progress(_ship_plugs, SHIP_TARGET_PLUGS)
-	if _ship_wave == 1 and _ship_plugs >= 2:
-		_ship_wave = 2
-		for w2: int in [2, 3, 4]:
-			_ship_leak_active[w2] = true
-		_show_feedback("BOCOR LAGI!!", Palette.UI_CORAL)
-		if AudioManager != null:
-			AudioManager.play_sfx("ship_horn", 1.25, -5.0)
-	elif _ship_plugs >= SHIP_TARGET_PLUGS:
-		_finish_success()
-
-
-# --- Custom Procedural Comedy Drawing ---
-
-func _draw_minigame_canvas(c: Control) -> void:
-	var w: float = c.size.x
-	var h: float = c.size.y
-	if w < 40.0 or h < 40.0:
-		return
-	c.draw_style_box(_sb_canvas_bg, Rect2(Vector2.ZERO, c.size))
-
-	match minigame_kind:
-		"train_bolts":
-			_draw_train_canvas(c, w, h)
-		"heli_rotor":
-			_draw_heli_canvas(c, w, h)
-		"drone_tape":
-			_draw_drone_canvas(c, w, h)
-		"plane_launch":
-			_draw_plane_canvas(c, w, h)
-		"ship_leaks":
-			_draw_ship_canvas(c, w, h)
-
-	if _feedback_t > 0.0 and not _feedback_text.is_empty():
-		var f: Font = Palette.font_display()
-		var fsz: int = 24
-		var t_sz: Vector2 = f.get_string_size(_feedback_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz)
-		var fy: float = 34.0 - (0.65 - _feedback_t) * 18.0
-		var fp := Vector2((w - t_sz.x) * 0.5, fy)
-		c.draw_string_outline(f, fp, _feedback_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 6, Palette.FLOUR_WHITE)
-		c.draw_string(f, fp, _feedback_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, _feedback_col)
-
-
-func _draw_train_canvas(c: Control, w: float, h: float) -> void:
-	var shake_x: float = sin(_anim_t * 50.0) * 6.0 if _train_shake_t > 0.0 else 0.0
-	var track_y: float = h * 0.62
-	# Bantalan rel kayu
-	for t_i: int in 9:
-		var tx: float = (w / 9.0) * float(t_i) + 12.0 + shake_x
-		c.draw_rect(Rect2(tx, track_y - 16.0, 22.0, 44.0), Palette.CARAMEL)
-	# Rel besi ganda
-	c.draw_rect(Rect2(10.0 + shake_x, track_y - 14.0, w - 20.0, 9.0), Palette.STEEL_GRAY)
-	c.draw_rect(Rect2(10.0 + shake_x, track_y + 12.0, w - 20.0, 9.0), Palette.STEEL_GRAY)
-
-	# 4 lubang paku rel; 1 paku loncat-loncat minta diketok!
-	for i: int in 4:
-		var sp: Vector2 = _train_slot_pos(i) + Vector2(shake_x, 0.0)
-		var is_act: bool = (i == _train_active_slot)
-		c.draw_circle(sp, 26.0, Color("4A3528"))
-		if is_act:
-			var bounce: float = absf(sin(_train_pop_phase)) * 22.0
-			var pulse_r: float = 34.0 + sin(_anim_t * 14.0) * 5.0
-			c.draw_arc(sp - Vector2(0.0, 14.0 + bounce), pulse_r, 0.0, TAU, 20, Palette.ACCENT_GOLD, 4.0, true)
-			# Baut/paku rel emas raksasa loncat!
-			var bp := sp - Vector2(0.0, 24.0 + bounce)
-			c.draw_rect(Rect2(bp.x - 10.0, bp.y, 20.0, 32.0 + bounce * 0.6), Palette.STEEL_GRAY)
-			c.draw_rect(Rect2(bp.x - 21.0, bp.y - 16.0, 42.0, 20.0), Palette.UI_AMBER)
-			c.draw_rect(Rect2(bp.x - 21.0, bp.y - 16.0, 42.0, 20.0), Palette.UI_ESPRESSO, false, 3.0)
-			# Label "GETOK!" beroutline kontras
-			var f: Font = Palette.font_display()
-			var gt: String = "GETOK!"
-			var g_sz: Vector2 = f.get_string_size(gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-			var gp := bp + Vector2(-g_sz.x * 0.5, -24.0)
-			c.draw_string_outline(f, gp, gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Palette.FLOUR_WHITE)
-			c.draw_string(f, gp, gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Palette.UI_CORAL)
-		else:
-			c.draw_circle(sp, 11.0, Palette.CHROME_WARM)
-
-	# Animasi palu karet raksasa memukul
-	if _train_mallet_t > 0.0 and _train_mallet_slot >= 0:
-		var mp: Vector2 = _train_slot_pos(_train_mallet_slot) + Vector2(20.0, -34.0)
-		c.draw_rect(Rect2(mp.x - 6.0, mp.y, 12.0, 44.0), Palette.CARAMEL)
-		c.draw_rect(Rect2(mp.x - 30.0, mp.y - 20.0, 48.0, 26.0), Palette.UI_CORAL)
-
-
-func _draw_heli_canvas(c: Control, w: float, h: float) -> void:
-	var ctr := Vector2(w * 0.5, h * 0.52)
-	var rad: float = minf(w, h) * 0.38
-	# Cincin track + zona emas di bawah (PI * 0.5) + panah kecil penunjuk target
-	c.draw_arc(ctr, rad, 0.0, TAU, 36, Color("C9B396"), 16.0, true)
-	c.draw_arc(ctr, rad, PI * 0.5 - HELI_ZONE_HALF_RAD, PI * 0.5 + HELI_ZONE_HALF_RAD, 20, Palette.ACCENT_GOLD if _heli_hit_flash <= 0.0 else Palette.UI_EMERALD, 22.0, true)
-	var arrow_tip := ctr + Vector2(0.0, rad - 18.0)
-	var arrow_pts := PackedVector2Array([arrow_tip, arrow_tip + Vector2(-10.0, -14.0), arrow_tip + Vector2(10.0, -14.0)])
-	c.draw_colored_polygon(arrow_pts, Palette.UI_AMBER_DARK)
-	c.draw_circle(ctr, 24.0, Palette.STEEL_GRAY)
-	c.draw_circle(ctr, 24.0, Palette.UI_WALNUT_BORDER, false, 3.0)
-
-	# 3 bilah baling-baling berputar
-	for i: int in 3:
-		var ang: float = wrapf(_heli_angle + _heli_bolt_angles[i], 0.0, TAU)
-		var tip: Vector2 = ctr + Vector2(cos(ang), sin(ang)) * rad
-		var locked: bool = _heli_bolt_locked[i]
-		c.draw_line(ctr, tip, Palette.UI_EMERALD if locked else Palette.RUBBER_DARK, 14.0, true)
-		var bolt_col: Color = Palette.UI_EMERALD if locked else Palette.UI_CORAL
-		var in_zone: bool = (not locked) and absf(angle_difference(ang, PI * 0.5)) <= HELI_ZONE_HALF_RAD
-		if in_zone:
-			bolt_col = Palette.BUTTER
-			c.draw_circle(tip, 22.0, Color(1.0, 0.85, 0.25, 0.45))
-		c.draw_circle(tip, 15.0, bolt_col)
-		c.draw_circle(tip, 15.0, Palette.UI_ESPRESSO, false, 3.0)
-
-
-func _draw_drone_canvas(c: Control, w: float, h: float) -> void:
-	var ctr := Vector2(w * 0.5, h * 0.5) + _drone_offset + _drone_bump
-	var sc: float = clampf(minf(w / 360.0, h / 220.0), 0.72, 1.15)
-	# 4 lengan drone
-	for i: int in 4:
-		var cp: Vector2 = ctr + _drone_crack_offsets[i] * sc
-		c.draw_line(ctr, cp, Palette.STEEL_GRAY, 10.0 * sc, true)
-		c.draw_circle(cp, 28.0 * sc, Color(0.28, 0.24, 0.22, 0.16))
-		c.draw_arc(cp, 28.0 * sc, 0.0, TAU, 16, Palette.TENT_PECEL_ORANGE, 4.0 * sc, true)
-		var b_ang: float = _anim_t * 18.0 + float(i)
-		c.draw_line(cp - Vector2(cos(b_ang), sin(b_ang)) * 22.0 * sc, cp + Vector2(cos(b_ang), sin(b_ang)) * 22.0 * sc, Palette.RUBBER_DARK, 4.5, true)
-	# Tali & dus COD menggantung (tulisan COD di tengah-kiri agar tak tertutup titik retak)
-	var box_p: Vector2 = ctr + Vector2(0.0, 74.0) * sc
-	c.draw_line(ctr + Vector2(0.0, 14.0 * sc), box_p - Vector2(0.0, 18.0 * sc), Palette.DARK_BROWN, 3.0)
-	c.draw_rect(Rect2(box_p - Vector2(34.0, 20.0) * sc, Vector2(68.0, 40.0) * sc), Palette.PINE)
-	c.draw_rect(Rect2(box_p - Vector2(34.0, 20.0) * sc, Vector2(68.0, 40.0) * sc), Palette.DARK_BROWN, false, 3.0)
-	var f: Font = Palette.font_display()
-	var cod_sz: Vector2 = f.get_string_size("COD", HORIZONTAL_ALIGNMENT_LEFT, -1, int(17.0 * sc))
-	var cod_p := box_p + Vector2(-cod_sz.x * 0.5 - 8.0 * sc, 6.0 * sc)
-	c.draw_string_outline(f, cod_p, "COD", HORIZONTAL_ALIGNMENT_LEFT, -1, int(17.0 * sc), 4, Palette.FLOUR_WHITE)
-	c.draw_string(f, cod_p, "COD", HORIZONTAL_ALIGNMENT_LEFT, -1, int(17.0 * sc), Palette.TENT_BAJA_RED)
-	# Bodi tengah drone + mata panik
-	c.draw_rect(Rect2(ctr - Vector2(38.0, 22.0) * sc, Vector2(76.0, 44.0) * sc), Palette.RUBBER_DARK)
-	c.draw_circle(ctr + Vector2(-14.0, 0.0) * sc, 9.0 * sc, Palette.FLOUR_WHITE)
-	c.draw_circle(ctr + Vector2(14.0, 0.0) * sc, 9.0 * sc, Palette.FLOUR_WHITE)
-	c.draw_circle(ctr + Vector2(-14.0, 0.0) * sc, 4.5 * sc, Palette.OJOL_GREEN)
-	c.draw_circle(ctr + Vector2(14.0, 0.0) * sc, 4.5 * sc, Palette.TENT_BAJA_RED)
-
-	# Titik retak berkedip (merah/amber) ATAU lakban putih silang jika sudah ditambal!
-	for i: int in 5:
-		var pt: Vector2 = _drone_crack_screen_pos(i)
-		if _drone_crack_fixed[i]:
-			c.draw_line(pt + Vector2(-16.0, -8.0), pt + Vector2(16.0, 8.0), Color("FAF7EE"), 9.0)
-			c.draw_line(pt + Vector2(-16.0, 8.0), pt + Vector2(16.0, -8.0), Color("EFE8D8"), 9.0)
-		else:
-			var r_pulse: float = 19.0 + sin(_anim_t * 16.0 + float(i)) * 4.0
-			c.draw_circle(pt, r_pulse, Color(0.95, 0.30, 0.25, 0.85))
-			c.draw_arc(pt, r_pulse + 4.0, 0.0, TAU, 16, Palette.ACCENT_GOLD, 3.0)
-
-
-func _draw_plane_canvas(c: Control, w: float, h: float) -> void:
-	var ctr := Vector2(w * 0.5, h * 0.45)
-	var ratio: float = clampf(float(_plane_strokes) / float(PLANE_TARGET_STROKES), 0.0, 1.0)
-	var jitter: Vector2 = Vector2(sin(_anim_t * 50.0) * 5.0, 0.0) if _plane_cough_t > 0.0 else Vector2.ZERO
-	# Sayap & bodi pesawat kuning
-	c.draw_rect(Rect2(ctr + Vector2(-115.0, -14.0) + jitter, Vector2(230.0, 28.0)), Palette.FLOUR_WHITE)
-	c.draw_rect(Rect2(ctr + Vector2(-115.0, -14.0) + jitter, Vector2(230.0, 28.0)), Palette.UI_WALNUT_BORDER, false, 3.0)
-	c.draw_circle(ctr + jitter, 46.0, Palette.TRUK_YELLOW)
-	c.draw_circle(ctr + jitter, 46.0, Palette.UI_WALNUT_BORDER, false, 3.0)
-	c.draw_circle(ctr + jitter, 20.0, Palette.TENT_BAJA_RED)
-	# Baling-baling berputar makin kencang
-	var p_len: float = 62.0
-	var p_vec := Vector2(cos(_plane_prop_angle), sin(_plane_prop_angle)) * p_len
-	c.draw_line(ctr - p_vec + jitter, ctr + p_vec + jitter, Palette.RUBBER_DARK, 10.0, true)
-	c.draw_line(ctr - p_vec + jitter, ctr + p_vec + jitter, Palette.ACCENT_GOLD, 4.0, true)
-	# Meteran daya mesin di bawah pesawat
-	var gw: float = w - 64.0
-	var gx: float = 32.0
-	var gy: float = h - 38.0
-	c.draw_rect(Rect2(gx, gy, gw, 20.0), Color("3E2D22"))
-	var fill_col: Color = Palette.ACCENT_GOLD if _plane_ready_launch else Palette.UI_EMERALD
-	c.draw_rect(Rect2(gx + 3.0, gy + 3.0, (gw - 6.0) * ratio, 14.0), fill_col)
-	var f: Font = Palette.font_display()
-	var pct_txt: String = "SIAP TERBANG!" if _plane_ready_launch else "MESIN %d%%" % int(round(ratio * 100.0))
-	var pct_sz: Vector2 = f.get_string_size(pct_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
-	c.draw_string(f, Vector2(gx + (gw - pct_sz.x) * 0.5, gy - 7.0), pct_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Palette.UI_ESPRESSO)
-
-
-func _draw_ship_canvas(c: Control, w: float, h: float) -> void:
-	# Latar langit krem & air sungai biru mengayun di bawah kapal
-	var water_top: float = h * 0.58
-	c.draw_rect(Rect2(0.0, water_top, w, h - water_top), Color("6CBDD2"))
-	# Gelombang putih tipis di permukaan sungai
-	for wi: int in 4:
-		var wx: float = fmod(_anim_t * 36.0 + float(wi) * (w * 0.28), w + 60.0) - 30.0
-		c.draw_line(Vector2(wx, water_top + 8.0), Vector2(wx + 34.0, water_top + 8.0), Color("EBF9FA"), 3.5, true)
-
-	# Cerobong belang merah-kuning + asap lucu di atas dek
-	var sm_x: float = w * 0.36
-	var sm_y: float = h * 0.04
-	c.draw_rect(Rect2(sm_x, sm_y + 12.0, 28.0, 32.0), Palette.TENT_BAJA_RED)
-	c.draw_rect(Rect2(sm_x - 2.0, sm_y + 16.0, 32.0, 10.0), Palette.ACCENT_GOLD)
-	c.draw_rect(Rect2(sm_x - 2.0, sm_y + 8.0, 32.0, 8.0), Palette.RUBBER_DARK)
-	c.draw_circle(Vector2(sm_x + 4.0 - fmod(_anim_t * 16.0, 18.0), sm_y - 4.0), 8.0, Palette.FLOUR_WHITE)
-
-	# Dek kabin tingkat atas dengan jendela biru
-	var cab_rect := Rect2(w * 0.31, h * 0.14, w * 0.38, h * 0.14)
-	c.draw_rect(cab_rect, Palette.FLOUR_WHITE)
-	c.draw_rect(cab_rect, Palette.UI_WALNUT_BORDER, false, 3.0)
-	for jw: int in 3:
-		c.draw_rect(Rect2(cab_rect.position.x + 14.0 + float(jw) * 44.0, cab_rect.position.y + 8.0, 30.0, 14.0), Color("68A3BA"))
-
-	# Lambung kapal trapesium (haluan & buritan lancip lucu) + garis air merah
-	var hull_pts := PackedVector2Array([
-		Vector2(w * 0.08, h * 0.27),
-		Vector2(w * 0.92, h * 0.27),
-		Vector2(w * 0.84, h * 0.68),
-		Vector2(w * 0.16, h * 0.68),
-	])
-	c.draw_colored_polygon(hull_pts, Palette.ENAMEL_NAVY)
-	var red_pts := PackedVector2Array([
-		Vector2(w * 0.135, h * 0.56),
-		Vector2(w * 0.865, h * 0.56),
-		Vector2(w * 0.84, h * 0.68),
-		Vector2(w * 0.16, h * 0.68),
-	])
-	c.draw_colored_polygon(red_pts, Palette.TENT_BAJA_RED)
-	if _ship_flood > 0.01:
-		var top_f: float = lerpf(h * 0.68, h * 0.28, _ship_flood)
-		c.draw_rect(Rect2(w * 0.18, top_f, w * 0.64, h * 0.68 - top_f), Color(0.32, 0.72, 0.88, 0.62))
-	var outline_pts := PackedVector2Array([hull_pts[0], hull_pts[1], hull_pts[2], hull_pts[3], hull_pts[0]])
-	c.draw_polyline(outline_pts, Palette.UI_WALNUT_BORDER, 4.0, true)
-	# Jendela bundar emas (portholes)
-	for px_n: float in [0.34, 0.50, 0.66]:
-		c.draw_circle(Vector2(w * px_n, h * 0.34), 8.0, Palette.ACCENT_GOLD)
-		c.draw_circle(Vector2(w * px_n, h * 0.34), 4.5, Color("68A3BA"))
-
-	# 5 titik kebocoran air mancur / tambalan ban dalam!
-	for i: int in 5:
-		if not _ship_leak_active[i]:
-			continue
-		var lp: Vector2 = _ship_leak_screen_pos(i)
-		if _ship_leak_plugged[i]:
-			# Ban dalam hitam tambalan besar!
-			c.draw_circle(lp, 20.0, Palette.RUBBER_DARK)
-			c.draw_circle(lp, 8.0, Color("6B5C54"))
-			c.draw_circle(lp, 20.0, Palette.UI_EMERALD, false, 3.0)
-		else:
-			# Semprotan air mancur biru naik ke atas
-			var sp_h: float = 34.0 + absf(sin(_anim_t * 14.0 + float(i))) * 20.0
-			c.draw_line(lp, lp + Vector2(-10.0, -sp_h), Color("BCEBF5"), 7.0, true)
-			c.draw_line(lp, lp + Vector2(10.0, -sp_h * 0.85), Color("80D0E6"), 6.0, true)
-			c.draw_circle(lp, 18.0 + sin(_anim_t * 16.0 + float(i)) * 3.0, Color("2A75A8"))
-			c.draw_arc(lp, 24.0, 0.0, TAU, 16, Palette.ACCENT_GOLD, 3.0)
+	if _ship_plugs >= SHIP_TARGET_PLUGS:
+		_advance_stage()

@@ -186,7 +186,7 @@ func _test_gdd_economy_scaling_and_upgrades() -> void:
 	_assert_eq(GameManager.get_upgrade_cost_for_level("wrench_level", 1), 15000, "Wrench Lv1->2 cost = 15000")
 	_assert_eq(GameManager.get_upgrade_cost_for_level("wrench_level", 10), -1, "Wrench Lv10 capped")
 	_assert_eq(GameManager.get_available_vehicles_for_day(1).size(), 2, "Day 1 unlocks V01, V02")
-	_assert_eq(GameManager.get_available_vehicles_for_day(10).size(), 7, "Day 10 unlocks all 7 vehicles")
+	_assert_eq(GameManager.get_available_vehicles_for_day(10).size(), 12, "Day 10 unlocks all 12 vehicles (V01..V12)")
 
 
 func _test_visual_3d_meshes_winding_and_budgets() -> void:
@@ -218,8 +218,7 @@ func _test_visual_3d_meshes_winding_and_budgets() -> void:
 		var s_tris: int = MeshFactory.get_cached_triangle_count("special_body_v1_" + sid)
 		_assert_true(s_tris > 80 and s_tris <= 2000, "special body tri budget <= 2000 for %s (got %d)" % [sid, s_tris])
 	# Kapal laut V12 WAJIB berada di sungai belakang bengkel (z < -4.5 lokal)
-	var ship_pos: Vector3 = SpecialVehicle3D.get_target_local_pos("V12")
-	_assert_true(ship_pos.z < -4.5, "V12 ship spawns in river behind workshop (z < -4.5)")
+	_assert_true(SpecialVehicle3D.RIVER_SHIP_REST_LOCAL.z < -4.5, "V12 ship rests in river behind workshop (z < -4.5)")
 
 
 func _test_micro_games_mechanics() -> void:
@@ -281,60 +280,108 @@ func _test_micro_games_mechanics() -> void:
 	_assert_true((v06_bounds.y - v06_bounds.x) < (v02_bounds.y - v02_bounds.x), "V06 truck has narrower green zone")
 	s3.queue_free()
 
-	# Uji seluruh 5 minigame spesial absurd (V08..V12) hingga selesai!
+	# Uji seluruh 5 kendaraan absurd (V08..V12) dengan 2 tahap minigame (Tahap 1/2 -> Tahap 2/2)!
 	var ov := SpecialMinigameOverlay.new()
 	ov.size = Vector2(540.0, 466.0)
 	root_add_temp(ov)
 	await get_tree().process_frame
+	var ov_sub := [0]
 	var ov_done := [""]
 	var ov_perf := [false]
+	ov.substage_completed.connect(func(_vid: String, st: int) -> void: ov_sub[0] = st)
 	ov.minigame_completed.connect(func(vid: String, perf: bool) -> void:
 		ov_done[0] = vid
 		ov_perf[0] = perf
 	)
 
-	# 1. V08 Kereta Api (ketok 5 paku rel aktif)
+	# 1. V08 Kereta Api: 1/2 train_bolts (3 ketok) -> 2/2 train_steam (timing bar)
+	ov_sub[0] = 0
 	ov_done[0] = ""
-	ov.setup(GameManager.get_special_vehicle_config("V08"))
+	ov.setup(GameManager.get_vehicle_config("V08"))
+	_assert_eq(ov.current_stage_num, 1, "V08 starts at stage 1/2")
 	for _tk: int in SpecialMinigameOverlay.TRAIN_TARGET_HITS:
 		ov._hit_train_active_slot()
-	_assert_eq(ov_done[0], "V08", "Special minigame V08 train_bolts completes")
-	_assert_eq(ov_perf[0], true, "Special minigame V08 perfect bonus on 0 mistakes")
+	_assert_eq(ov_sub[0], 1, "V08 emits substage_completed after stage 1/2")
+	_assert_eq(ov.current_stage_num, 2, "V08 advances to stage 2/2")
+	_assert_eq(ov.minigame_kind, "train_steam", "V08 stage 2 is train_steam")
+	ov._bar_cursor = 0.5
+	ov._trigger_timing_bar_tap()
+	_assert_eq(ov_done[0], "V08", "V08 completes both minigames")
+	_assert_eq(ov_perf[0], true, "V08 gives perfect bonus on 0 mistakes")
 
-	# 2. V09 Helikopter (kunci 3 baut saat masuk zona emas bawah)
+	# 2. V09 Helikopter: 1/2 heli_rotor (2 baut, tanpa tombol) -> 2/2 heli_balance (KIRI/KANAN 4x)
+	ov_sub[0] = 0
 	ov_done[0] = ""
-	ov.setup(GameManager.get_special_vehicle_config("V09"))
-	for h_i: int in 3:
+	ov.setup(GameManager.get_vehicle_config("V09"))
+	_assert_eq(ov._action_row.visible, false, "V09 heli_rotor hides bottom buttons")
+	_assert_eq(ov._hint_lbl.visible, false, "Special minigames hide instruction subtitle text")
+	_assert_eq(ov._target_badge.visible, false, "Special minigames hide target badge text")
+	for h_i: int in SpecialMinigameOverlay.HELI_TARGET_LOCKS:
 		ov._heli_angle = PI * 0.5 - ov._heli_bolt_angles[h_i]
-		ov._heli_miss_cd = 0.0
-		ov._on_center_button_pressed()
-	_assert_eq(ov_done[0], "V09", "Special minigame V09 heli_rotor completes")
+		ov._trigger_heli_lock()
+	_assert_eq(ov.minigame_kind, "heli_balance", "V09 stage 2 is heli_balance")
+	for b_i: int in SpecialMinigameOverlay.ALT_TARGET_STROKES:
+		ov._on_alt_button_pressed(b_i % 2 == 0)
+	_assert_eq(ov_done[0], "V09", "V09 completes both minigames")
 
-	# 3. V10 Drone COD (tempel 5 lakban)
+	# 3. V10 Drone COD: 1/2 drone_tape (3 lakban) -> 2/2 drone_cod (timing pita lakban)
+	ov_sub[0] = 0
 	ov_done[0] = ""
-	ov.setup(GameManager.get_special_vehicle_config("V10"))
-	for d_i: int in 5:
+	ov.setup(GameManager.get_vehicle_config("V10"))
+	for d_i: int in SpecialMinigameOverlay.DRONE_TARGET_TAPES:
 		ov._fix_drone_crack(d_i)
-	_assert_eq(ov_done[0], "V10", "Special minigame V10 drone_tape completes")
+	_assert_eq(ov.minigame_kind, "drone_cod", "V10 stage 2 is drone_cod")
+	ov._bar_cursor = 0.5
+	ov._trigger_timing_bar_tap()
+	_assert_eq(ov_done[0], "V10", "V10 completes both minigames")
 
-	# 4. V11 Pesawat Nyangkut (8 pompa/engkol bergantian + lepas landas)
+	# 4. V11 Pesawat Nyangkut: 1/2 plane_crank (4x) -> 2/2 plane_launch (geser tuas merah ke zona hijau)
+	ov_sub[0] = 0
 	ov_done[0] = ""
-	ov.setup(GameManager.get_special_vehicle_config("V11"))
-	for p_i: int in SpecialMinigameOverlay.PLANE_TARGET_STROKES:
-		ov._on_plane_button_pressed(p_i % 2 == 0)
-	_assert_eq(ov._plane_ready_launch, true, "Special minigame V11 plane reaches launch state")
-	ov._on_center_button_pressed()
-	_assert_eq(ov_done[0], "V11", "Special minigame V11 plane_launch completes")
+	ov.setup(GameManager.get_vehicle_config("V11"))
+	_assert_eq(ov._action_row.visible, false, "V11 plane_crank hides bottom buttons")
+	for p_i: int in SpecialMinigameOverlay.ALT_TARGET_STROKES:
+		ov._on_alt_button_pressed(p_i % 2 == 0)
+	_assert_eq(ov.minigame_kind, "plane_launch", "V11 stage 2 is plane_launch")
+	_assert_eq(ov._action_row.visible, false, "V11 plane_launch hides bottom buttons")
+	ov._begin_throttle_drag(Vector2(440.0, 320.0))
+	ov._update_throttle_drag(Vector2(440.0, 224.0)) # ~0.738 in [0.62..0.85]
+	ov._end_throttle_drag()
+	_assert_eq(ov_done[0], "V11", "V11 completes both minigames via direct throttle drag")
 
-	# 5. V12 Kapal Bocor di Kali (gelombang 1: 2 bocor, gelombang 2: 3 bocor)
+	# 5. V12 Kapal Bocor di Kali: 1/2 ship_leaks (3 bocor) -> 2/2 ship_bail (tap-tap pompa 4x)
+	ov_sub[0] = 0
 	ov_done[0] = ""
-	ov.setup(GameManager.get_special_vehicle_config("V12"))
-	ov._plug_ship_leak(0)
-	ov._plug_ship_leak(1)
-	_assert_eq(ov._ship_wave, 2, "Special minigame V12 ship advances to wave 2 after 2 plugs")
-	for l_i: int in [2, 3, 4]:
+	ov.setup(GameManager.get_vehicle_config("V12"))
+	for l_i: int in SpecialMinigameOverlay.SHIP_TARGET_PLUGS:
 		ov._plug_ship_leak(l_i)
-	_assert_eq(ov_done[0], "V12", "Special minigame V12 ship_leaks completes")
+	_assert_eq(ov.minigame_kind, "ship_bail", "V12 stage 2 is ship_bail")
+	_assert_eq(ov._action_row.visible, false, "V12 ship_bail hides bottom buttons")
+	for _sb_i: int in 4:
+		if ov_done[0] == "V12":
+			break
+		ov._handle_ship_bail_tap(Vector2(370.0, 200.0))
+	_assert_eq(ov_done[0], "V12", "V12 completes both minigames via direct pump taps")
+
+	# Uji seluruh upgrade peralatan (wrench, patch, compressor) ikut berdampak pada kendaraan spesial!
+	var prev_upg: Dictionary = SaveManager.get_state().get("upgrades", {}).duplicate(true)
+	SaveManager.get_state()["upgrades"]["patch_level"] = 10
+	SaveManager.get_state()["upgrades"]["compressor_level"] = 10
+	SaveManager.get_state()["upgrades"]["wrench_level"] = 10
+	ov.setup(GameManager.get_vehicle_config("V09"))
+	_assert_true(ov._heli_zone_half_rad > SpecialMinigameOverlay.HELI_ZONE_HALF_RAD + 0.15, "patch_level widens V09 heli rotor lock zone")
+	ov.setup(GameManager.get_vehicle_config("V11"))
+	ov._enter_substage(2)
+	_assert_true(ov._plane_zone_min < SpecialMinigameOverlay.PLANE_ZONE_MIN - 0.05 and ov._plane_zone_max > SpecialMinigameOverlay.PLANE_ZONE_MAX + 0.05, "compressor_level widens V11 plane throttle safe zone")
+	ov.setup(GameManager.get_vehicle_config("V12"))
+	ov._enter_substage(2)
+	_assert_true(ov._ship_bail_tap_gain > SpecialMinigameOverlay.SHIP_BAIL_TAP_GAIN + 0.08, "compressor_level increases V12 bail power per tap")
+	var double_hits_seen: int = 0
+	for _dt_i: int in 25:
+		if ov._roll_double_action():
+			double_hits_seen += 1
+	_assert_true(double_hits_seen >= 10, "wrench_level enables double action rolls on special vehicles")
+	SaveManager.get_state()["upgrades"] = prev_upg
 
 	ov.queue_free()
 	await get_tree().process_frame
@@ -495,7 +542,7 @@ func _test_main_scene_gameplay_modals_back_and_orphans() -> void:
 	for _d: int in 9:
 		GameManager.advance_to_next_day()
 	_assert_eq(GameManager.get_current_day(), 10, "Progressed cleanly to Day 10")
-	_assert_eq(GameManager.get_available_vehicles_for_day(GameManager.get_current_day()).size(), 7, "All 7 vehicles active at Day 10")
+	_assert_eq(GameManager.get_available_vehicles_for_day(GameManager.get_current_day()).size(), 12, "All 12 vehicles active at Day 10")
 
 	# Regresi: bangkrut di Hari 10 -> tutup bengkel -> bar kesabaran tersembunyi -> toko pasca-shift ->
 	# tombol Menu Utama / Back tidak membekukan layar di HUD mati, dan tombol Mulai Hari Berikutnya aktif penuh!
@@ -680,46 +727,93 @@ func _test_main_scene_gameplay_modals_back_and_orphans() -> void:
 	_assert_true(ws._river_boat_node.position.x != boat_x0, "3D river boat drifts smoothly along the river")
 	_assert_eq(main_inst.ui.main_menu_panel.get_child_count(), 1, "Main menu has only bottom RollingDoorMenuCard without top title banner")
 
-	# Uji integrasi kendaraan absurd spesial V12 (Kapal Laut di sungai belakang toko) -> jeda antrean -> reward -> kembali ke Stage 1!
+	# Uji integrasi kendaraan absurd di antrean biasa (V08 di jalan + V12 kapal laut di sungai!)
 	main_inst.start_new_shift()
-	var v_q0: Vehicle3D = main_inst.workshop.acquire_vehicle(GameManager.get_vehicle_config("V04"))
-	main_inst._queue[0] = v_q0
-	v_q0.slot_index = 0
-	main_inst._begin_work_on_slot1()
-	main_inst.ui.stage_1._on_bolt_pressed(0) # Sudah buka 1 dari 4 baut
-	var saved_next_bolt: int = main_inst.ui.stage_1._next_bolt_idx
-	var saved_patience: float = v_q0.patience_remaining
-	var money_before_sp: int = GameManager.get_money()
-	var served_before_sp: int = GameManager.shift_vehicles_served
+	_assert_true(main_inst._try_spawn_vehicle("V08"), "V08 train joins regular Slot 0 queue")
+	var q_train: Vehicle3D = main_inst._queue[0]
+	_assert_true(q_train != null and q_train.vehicle_id == "V08", "V08 occupies queue slot 0")
+	_assert_eq(main_inst.ui.special_overlay.visible, true, "2-stage special minigame opens automatically when V08 hits Slot 0")
+	_assert_eq(main_inst.ui.special_overlay.current_stage_num, 1, "V08 opens at stage 1/2")
+	_assert_eq(main_inst.ui.workbench_subviewport.render_target_update_mode, SubViewport.UPDATE_WHEN_VISIBLE, "WorkbenchSubViewport renders 3D special workbench during absurd minigame")
+	_assert_eq(main_inst.ui.workbench_3d.is_processing(), false, "Regular Workbench3D pauses during absurd minigame")
+	_assert_eq(main_inst.ui.special_workbench_3d.is_processing(), true, "SpecialWorkbench3D ticks during absurd minigame")
+	for mk: String in MeshFactory._tri_counts.keys():
+		if mk.begins_with("swb_"):
+			_assert_true(int(MeshFactory._tri_counts[mk]) <= 2000, "SpecialWorkbench mesh <= 2000 tris: " + mk)
 
-	var sp_ship: SpecialVehicle3D = main_inst.spawn_special_event_now("V12")
-	_assert_true(sp_ship != null and sp_ship.is_active and sp_ship.vehicle_id == "V12", "Main spawns V12 ship in river behind workshop")
-	_assert_true(main_inst.ui.special_event_btn.visible, "SpecialEventButton appears when special vehicle arrives")
-	var sp_btn_rect: Rect2 = main_inst.ui.special_event_btn.get_global_rect()
-	_assert_true(sp_btn_rect.size.x >= 48.0 and sp_btn_rect.size.y >= 48.0, "SpecialEventButton touch target >= 48x48")
+	# Kapal laut V12 ikut antrean (Slot 1) tetapi secara visual berlayar di sungai belakang toko!
+	_assert_true(main_inst._try_spawn_vehicle("V12"), "V12 ship joins regular Slot 1 queue")
+	var q_ship: Vehicle3D = main_inst._queue[1]
+	_assert_true(q_ship != null and q_ship.vehicle_id == "V12", "V12 occupies queue slot 1")
+	var ship_local: Vector3 = main_inst.workshop._workshop_root.to_local(main_inst.workshop.get_river_ship_rest_pos())
+	_assert_true(ship_local.z < -4.5, "V12 queue target stays in river behind workshop")
 
-	# Tap kapal -> buka minigame spesial, pause kesabaran antrean jalan, dan matikan WorkbenchSubViewport
-	main_inst.ui.special_event_btn.pressed.emit()
-	_assert_eq(main_inst._special_in_minigame, true, "Main enters special minigame mode")
-	_assert_eq(main_inst.ui.special_overlay.visible, true, "SpecialMinigameOverlay becomes visible")
-	_assert_eq(main_inst.ui.workbench_subviewport.render_target_update_mode, SubViewport.UPDATE_DISABLED, "WorkbenchSubViewport pauses during special minigame")
+	# Tambahkan mobil biasa V02 di Slot 2 sebelum tick spawn timer agar antrean 3 slot penuh deterministik
+	_assert_true(main_inst._try_spawn_vehicle("V02"), "V02 regular car queues behind V12")
+
+	# Patience bar kendaraan (kereta & kapal) tetap berkurang normal selama shift berjalan
+	var train_p0: float = q_train.patience_remaining
+	var ship_p0: float = q_ship.patience_remaining
 	main_inst._process(1.0)
-	_assert_approx(v_q0.patience_remaining, saved_patience, 0.001, "Regular queue patience pauses during special minigame")
+	_assert_true(q_train.patience_remaining < train_p0, "V08 queue patience drains normally")
+	_assert_true(q_ship.patience_remaining < ship_p0, "V12 queue patience drains normally")
+	main_inst.ui.update_patience_bars(main_inst._queue, main_inst.workshop.camera_rig.camera, 1.0)
+	_assert_eq(main_inst.ui._patience_cards[0].visible, true, "Patience bar visible for V08 train")
+	_assert_eq(main_inst.ui._patience_cards[1].visible, true, "Patience bar visible for V12 ship")
 
-	# Selesaikan minigame kapal -> dapat uang besar, kembali ke Stage 1 tepat di baut sebelumnya!
+	# Selesaikan V08 -> V12 maju ke Slot 0 (buka 2-stage minigame kapal!), V02 ke Slot 1!
+	var money_before_tr: int = GameManager.get_money()
+	var served_before_tr: int = GameManager.shift_vehicles_served
+	main_inst._on_special_minigame_completed("V08", true)
+	_assert_true(GameManager.get_money() > money_before_tr, "Completing V08 awards payout")
+	_assert_eq(GameManager.shift_vehicles_served, served_before_tr + 1, "Served count increments for V08")
+	_assert_eq(main_inst._queue[0].vehicle_id, "V12", "V12 ship advances to Slot 0 in unified queue")
+	_assert_eq(main_inst._queue[1].vehicle_id, "V02", "V02 advances to Slot 1")
+	_assert_eq(main_inst.ui.special_overlay.visible, true, "V12 starts its 2-stage minigame at Slot 0")
+	_assert_eq(main_inst.ui.special_overlay.vehicle_id, "V12", "Special overlay switched to V12")
+
+	# Selesaikan tahap 1 kapal -> semprotan air bocor mati; selesaikan kapal -> kembali ke Stage 1 mobil V02!
+	main_inst._on_special_substage_completed("V12", 1)
+	_assert_eq(q_ship._special_rig._leak_jet_node.visible, false, "V12 water leak jet hides after stage 1/2")
 	main_inst._on_special_minigame_completed("V12", true)
-	_assert_eq(main_inst._special_in_minigame, false, "Main exits special minigame after completion")
-	_assert_true(GameManager.get_money() > money_before_sp + 50000, "Completing V12 awards big special payout")
-	_assert_eq(GameManager.shift_vehicles_served, served_before_sp + 1, "Served count increments for special vehicle")
-	_assert_eq(main_inst.ui.stage_1.visible, true, "Stage 1 resumes cleanly after special minigame")
-	_assert_eq(main_inst.ui.stage_1._next_bolt_idx, saved_next_bolt, "Stage 1 bolt progress preserved across special minigame")
-	_assert_eq(sp_ship.is_departing, true, "Ship begins sailing away after completion")
+	_assert_eq(q_ship.is_departing, true, "V12 sails away after completion")
+	_assert_eq(main_inst._queue[0].vehicle_id, "V02", "Regular V02 advances to Slot 0 after V12")
+	_assert_eq(main_inst.ui.special_overlay.visible, false, "Special overlay hides when regular car starts")
+	_assert_eq(main_inst.ui.stage_1.visible, true, "Regular Stage 1 bolts resumes for V02")
 
-	# Uji pembersihan kendaraan spesial saat kembali ke menu utama
-	main_inst.spawn_special_event_now("V08")
-	main_inst._on_return_to_menu()
-	_assert_eq(main_inst.workshop.special_vehicle.is_active, false, "Special vehicle cleared cleanly on return to menu")
-	_assert_eq(main_inst.ui.special_event_btn.visible, false, "SpecialEventButton hidden on return to menu")
+	# Jika kesabaran kendaraan absurd habis, reputasi berkurang 1 seperti kendaraan biasa!
+	main_inst._clear_all_queued_vehicles()
+	var rep_before_exp: int = GameManager.current_reputation
+	main_inst._try_spawn_vehicle("V09")
+	main_inst._queue[0].patience_remaining = 0.01
+	main_inst._process(0.1)
+	_assert_eq(GameManager.current_reputation, rep_before_exp - 1, "Expired absurd vehicle reduces reputation by 1 heart")
+
+	# Uji Debug Mode (F1): buka panel, waktu & kesabaran membeku, lompat langsung ke tahap 2 spesial & tahap 3 reguler, lalu reset normal
+	var f1_ev := InputEventKey.new()
+	f1_ev.keycode = KEY_F1
+	f1_ev.pressed = true
+	main_inst.ui._input(f1_ev)
+	_assert_eq(main_inst.ui.debug_panel.visible, true, "F1 opens DebugPanel")
+	_assert_eq(main_inst._debug_infinite_time, true, "F1 enables infinite time mode")
+	_assert_eq(main_inst.ui.timer_label.text, "∞", "Timer displays ∞ in debug infinite time")
+
+	main_inst.ui.debug_spawn_requested.emit("V12", 2)
+	_assert_eq(main_inst.ui.special_overlay.vehicle_id, "V12", "Debug spawns V12 ship")
+	_assert_eq(main_inst.ui.special_overlay.current_stage_num, 2, "Debug jumps V12 straight to stage 2/2")
+	var dbg_t0: float = main_inst._shift_time_left
+	var dbg_p0: float = main_inst._queue[0].patience_remaining
+	main_inst._process(99.0)
+	_assert_approx(main_inst._shift_time_left, dbg_t0, 0.001, "Debug infinite time freezes shift clock")
+	_assert_approx(main_inst._queue[0].patience_remaining, dbg_p0, 0.001, "Debug infinite time freezes patience drain")
+
+	main_inst.ui.debug_spawn_requested.emit("V04", 3)
+	_assert_eq(main_inst.ui.stage_3.visible, true, "Debug jumps regular V04 straight to Stage 3 pump")
+	main_inst.ui.debug_reset_normal_requested.emit()
+	_assert_eq(main_inst._debug_infinite_time, false, "Reset Normal turns off infinite time")
+	_assert_true(main_inst._spawn_timer <= 1.0, "Reset Normal restores spawner timer")
+	main_inst.ui.toggle_debug_panel()
+	_assert_eq(main_inst.ui.debug_panel.visible, false, "F1 toggles DebugPanel closed")
 
 	# Bersihkan scene & file uji
 	main_inst.queue_free()

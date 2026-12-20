@@ -112,7 +112,6 @@ const ROLLING_DOOR_TILT_RAD: float = -0.4877 # Miring rapi dari kotak gulungan b
 
 var camera_rig: CameraRig3D = null
 var vehicle_pool: Array[Vehicle3D] = []
-var special_vehicle: SpecialVehicle3D = null
 
 var _world_env: WorldEnvironment = null
 var _sun: DirectionalLight3D = null
@@ -221,7 +220,6 @@ func _ready() -> void:
 	_build_pets()
 	_build_particles()
 	_build_vehicle_pool()
-	_build_special_vehicle()
 	_build_material_keep_and_warmup()
 
 	if GameManager != null:
@@ -679,25 +677,150 @@ func _build_river_animated_props() -> void:
 	_workshop_root.add_child(_river_boat_node)
 
 	var boat_mi := MeshInstance3D.new()
-	boat_mi.mesh = MeshFactory.get_or_build("river_wooden_boat_v1", func(b: MeshFactory.MeshBuilder) -> void:
-		# Lambung sampan kayu karamel + haluan/buritan runcing + bangku papan pinus + dayung & caping!
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.055, 0.0)), Vector3(0.86, 0.13, 0.34), 0.045, Palette.CARAMEL)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.105, 0.0)), Vector3(0.74, 0.05, 0.24), 0.018, Palette.DARK_BROWN)
-		b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, 0.38), Vector3(0.45, 0.095, 0.0)), Vector3(0.22, 0.09, 0.22), 0.03, Palette.CARAMEL)
-		b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.38), Vector3(-0.45, 0.095, 0.0)), Vector3(0.22, 0.09, 0.22), 0.03, Palette.CARAMEL)
-		# 2 bangku kayu & garis cat biru-krem pinggir perahu
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.14, 0.125, 0.0)), Vector3(0.11, 0.03, 0.30), 0.008, Palette.PINE)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.16, 0.125, 0.0)), Vector3(0.11, 0.03, 0.30), 0.008, Palette.PINE)
-		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.085, 0.172)), Vector3(0.72, 0.028, 0.012), Palette.FLOUR_WHITE)
-		# Dayung kayu & topi caping kecil di bangku perahu
-		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, 1.38), Vector3(0.04, 0.155, -0.08)), 0.012, 0.012, 0.56, Palette.PINE, 6)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.14, 0.175, 0.0)), 0.018, 0.115, 0.075, Palette.CUSTARD, 8)
-		# Jejak riak halus di belakang buritan perahu
-		b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.56, -0.018, 0.0)), Vector3(0.46, 0.008, 0.14), Color("E8F8F9"))
-		b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.88, -0.018, 0.03)), Vector3(0.22, 0.008, 0.08), Color("D7F2F5"))
+	boat_mi.name = "RiverBoatHullMesh"
+	boat_mi.mesh = MeshFactory.get_or_build("river_wooden_boat_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		# Profil lambung sampan lengkung sejati (7 stasiun X dari buritan -0.58 ke haluan +0.62)
+		var xs: Array[float] = [-0.58, -0.44, -0.22, 0.0, 0.24, 0.46, 0.62]
+		var half_bot: Array[float] = [0.008, 0.085, 0.138, 0.152, 0.136, 0.072, 0.006]
+		var half_top: Array[float] = [0.012, 0.145, 0.215, 0.232, 0.212, 0.128, 0.010]
+		var y_bot: Array[float] = [0.115, 0.032, 0.000, -0.005, 0.000, 0.038, 0.135]
+		var y_top: Array[float] = [0.225, 0.158, 0.138, 0.135, 0.142, 0.175, 0.258]
+
+		var col_keel: Color = Color("5C3216")
+		var col_hull: Color = Palette.CARAMEL
+		var col_inner: Color = Color("6B3B1B")
+		var col_gunwale: Color = Palette.PINE
+		var col_stripe: Color = Palette.FLOUR_WHITE
+		var col_red: Color = Palette.TENT_BAJA_RED
+
+		for si: int in xs.size() - 1:
+			var x0: float = xs[si]
+			var x1: float = xs[si + 1]
+			var hb0: float = half_bot[si]
+			var hb1: float = half_bot[si + 1]
+			var ht0: float = half_top[si]
+			var ht1: float = half_top[si + 1]
+			var yb0: float = y_bot[si]
+			var yb1: float = y_bot[si + 1]
+			var yt0: float = y_top[si]
+			var yt1: float = y_top[si + 1]
+			var ym0: float = lerpf(yb0, yt0, 0.56)
+			var ym1: float = lerpf(yb1, yt1, 0.56)
+			var hm0: float = lerpf(hb0, ht0, 0.56)
+			var hm1: float = lerpf(hb1, ht1, 0.56)
+			var t_thick: float = 0.022
+
+			# Dasar lambung luar (bawah)
+			b.add_quad(
+				Vector3(x0, yb0, hb0), Vector3(x1, yb1, hb1),
+				Vector3(x1, yb1, -hb1), Vector3(x0, yb0, -hb0),
+				Vector3.DOWN, Vector3.DOWN, Vector3.DOWN, Vector3.DOWN, col_keel
+			)
+			# Sisi luar kanan (+Z) & kiri (-Z) dengan lis sabuk putih-merah
+			for side_f: float in [1.0, -1.0]:
+				var n_out := Vector3(0.0, 0.25, side_f).normalized()
+				var n_in := Vector3(0.0, 0.25, -side_f).normalized()
+				var c_lo: Color = col_red if (si >= 1 and si <= 4) else col_keel
+				b.add_quad(
+					Vector3(x0, yb0, side_f * hb0), Vector3(x0, ym0, side_f * hm0),
+					Vector3(x1, ym1, side_f * hm1), Vector3(x1, yb1, side_f * hb1),
+					n_out, n_out, n_out, n_out, c_lo
+				)
+				b.add_quad(
+					Vector3(x0, ym0, side_f * hm0), Vector3(x0, yt0, side_f * ht0),
+					Vector3(x1, yt1, side_f * ht1), Vector3(x1, ym1, side_f * hm1),
+					n_out, n_out, n_out, n_out, col_hull
+				)
+				# Lis putih tipis mengikuti lengkung lambung
+				var ys0: float = lerpf(yb0, yt0, 0.72)
+				var ys1: float = lerpf(yb1, yt1, 0.72)
+				var hs0: float = lerpf(hb0, ht0, 0.72) + 0.004
+				var hs1: float = lerpf(hb1, ht1, 0.72) + 0.004
+				b.add_quad(
+					Vector3(x0, ys0 - 0.012, side_f * hs0), Vector3(x0, ys0 + 0.014, side_f * hs0),
+					Vector3(x1, ys1 + 0.014, side_f * hs1), Vector3(x1, ys1 - 0.012, side_f * hs1),
+					n_out, n_out, n_out, n_out, col_stripe
+				)
+				# Dinding dalam perahu + bibir atas papan kayu (gunwale)
+				var hti0: float = maxf(0.0, ht0 - t_thick)
+				var hti1: float = maxf(0.0, ht1 - t_thick)
+				var hbi0: float = maxf(0.0, hb0 - t_thick * 0.7)
+				var hbi1: float = maxf(0.0, hb1 - t_thick * 0.7)
+				b.add_quad(
+					Vector3(x0, yb0 + 0.032, side_f * hbi0), Vector3(x1, yb1 + 0.032, side_f * hbi1),
+					Vector3(x1, yt1, side_f * hti1), Vector3(x0, yt0, side_f * hti0),
+					n_in, n_in, n_in, n_in, col_inner
+				)
+				b.add_quad(
+					Vector3(x0, yt0, side_f * hti0), Vector3(x1, yt1, side_f * hti1),
+					Vector3(x1, yt1, side_f * ht1), Vector3(x0, yt0, side_f * ht0),
+					Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, col_gunwale
+				)
+			# Lantai papan bagian dalam perahu
+			var hbi0f: float = maxf(0.0, hb0 - 0.014)
+			var hbi1f: float = maxf(0.0, hb1 - 0.014)
+			b.add_quad(
+				Vector3(x0, yb0 + 0.034, -hbi0f), Vector3(x1, yb1 + 0.034, -hbi1f),
+				Vector3(x1, yb1 + 0.034, hbi1f), Vector3(x0, yb0 + 0.034, hbi0f),
+				Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, Color("8C5B32")
+			)
+
+		# Bangku kayu depan & belakang terselip rapi di dalam lambung
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.24, 0.118, 0.0)), Vector3(0.11, 0.024, 0.36), 0.006, Palette.PINE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.28, 0.118, 0.0)), Vector3(0.11, 0.024, 0.33), 0.006, Palette.PINE)
+
+		# Atap gedek / kanopi melengkung mungil khas perahu getek sungai Indonesia
+		var roof_segs: int = 6
+		var arch_r: float = 0.175
+		for ri: int in roof_segs:
+			var a0: float = 0.15 + float(ri) * (PI - 0.30) / float(roof_segs)
+			var a1: float = 0.15 + float(ri + 1) * (PI - 0.30) / float(roof_segs)
+			var rc: Color = Palette.TENT_BLUE if (ri % 2 == 0) else Palette.FLOUR_WHITE
+			var p00 := Vector3(-0.23, 0.145 + sin(a0) * arch_r, cos(a0) * 0.215)
+			var p10 := Vector3(0.11, 0.145 + sin(a0) * arch_r, cos(a0) * 0.215)
+			var p11 := Vector3(0.11, 0.145 + sin(a1) * arch_r, cos(a1) * 0.215)
+			var p01 := Vector3(-0.23, 0.145 + sin(a1) * arch_r, cos(a1) * 0.215)
+			var rn := Vector3(0.0, sin((a0 + a1) * 0.5), cos((a0 + a1) * 0.5)).normalized()
+			b.add_quad(p00, p10, p11, p01, rn, rn, rn, rn, rc)
+			# Sisi dalam kanopi agar terlihat solid dari segala sudut kamera
+			var p00i := p00 - rn * 0.016
+			var p10i := p10 - rn * 0.016
+			var p11i := p11 - rn * 0.016
+			var p01i := p01 - rn * 0.016
+			b.add_quad(p01i, p11i, p10i, p00i, -rn, -rn, -rn, -rn, Color("6B4728"))
+		# Tiang penopang kanopi bambu
+		for px: float in [-0.21, 0.09]:
+			for pz: float in [-0.185, 0.185]:
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(px, 0.155, pz)), 0.012, 0.012, 0.09, Palette.DARK_BROWN, 6)
+
+		# Lentera amber mungil di ujung haluan + gagang dayung rapi di sisi buritan
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -0.35), Vector3(0.54, 0.275, 0.0)), 0.011, 0.013, 0.13, Palette.DARK_BROWN, 6)
+		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.57, 0.345, 0.0)), Vector3(0.036, 0.040, 0.036), Palette.ACCENT_GOLD)
+		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, 1.48), Vector3(-0.34, 0.145, 0.07)), 0.010, 0.010, 0.36, Palette.PINE, 6)
+		b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.12), Vector3(-0.50, 0.140, 0.07)), Vector3(0.11, 0.014, 0.046), 0.005, Palette.CUSTARD)
 	)
 	boat_mi.material_override = Palette.mat_matte()
 	_river_boat_node.add_child(boat_mi)
+
+	# Jejak riak air transparan lembut di belakang buritan perahu
+	var wake_mi := MeshInstance3D.new()
+	wake_mi.name = "RiverBoatWakeMesh"
+	wake_mi.mesh = MeshFactory.get_or_build("river_boat_wake_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		var wc := Color(0.95, 0.99, 1.0, 0.56)
+		var wc_fade := Color(0.95, 0.99, 1.0, 0.0)
+		b.add_quad(
+			Vector3(-0.54, -0.008, -0.04), Vector3(-0.54, -0.008, 0.04),
+			Vector3(-1.18, -0.008, 0.22), Vector3(-1.18, -0.008, -0.22),
+			Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, wc
+		)
+		b.add_quad(
+			Vector3(-1.18, -0.009, -0.22), Vector3(-1.18, -0.009, 0.22),
+			Vector3(-1.42, -0.009, 0.28), Vector3(-1.42, -0.009, -0.28),
+			Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, wc_fade
+		)
+	)
+	wake_mi.material_override = Palette.mat_unshaded_alpha()
+	_river_boat_node.add_child(wake_mi)
 
 
 func _update_river_animation(delta: float, reduced_motion: bool) -> void:
@@ -1951,36 +2074,30 @@ func _build_vehicle_pool() -> void:
 		vehicle_pool.append(v)
 
 
-func _build_special_vehicle() -> void:
-	special_vehicle = SpecialVehicle3D.new()
-	special_vehicle.name = "SpecialAbsurdVehicle"
-	_workshop_root.add_child(special_vehicle)
+func get_river_ship_spawn_pos() -> Vector3:
+	return _workshop_root.to_global(SpecialVehicle3D.RIVER_SHIP_SPAWN_LOCAL) if _workshop_root != null else Vector3(4.5, -0.14, -4.5)
 
 
-func spawn_special_vehicle(cfg: Dictionary) -> SpecialVehicle3D:
-	if special_vehicle == null:
-		return null
-	special_vehicle.activate(cfg)
-	if camera_rig != null:
-		camera_rig.trigger_micro_shake(0.32)
-	return special_vehicle
+func get_river_ship_rest_pos() -> Vector3:
+	return _workshop_root.to_global(SpecialVehicle3D.RIVER_SHIP_REST_LOCAL) if _workshop_root != null else Vector3(6.6, -0.14, 6.6)
 
 
-func clear_special_vehicle() -> void:
-	if special_vehicle != null:
-		special_vehicle.deactivate()
+func get_river_ship_exit_pos() -> Vector3:
+	return _workshop_root.to_global(SpecialVehicle3D.RIVER_SHIP_EXIT_LOCAL) if _workshop_root != null else Vector3(-2.5, -0.14, 6.5)
 
 
-func trigger_special_complete_fx(world_pos: Vector3) -> void:
-	if _spark_particles != null:
-		var scale_mul: float = GameManager.get_particle_scale_multiplier() if GameManager != null else 1.0
-		_spark_particles.global_position = world_pos
-		_spark_particles.amount = maxi(4, int(round(16.0 * scale_mul)))
-		_spark_particles.restart()
-		_spark_particles.emitting = true
-	if camera_rig != null:
-		camera_rig.trigger_micro_shake(0.42)
-	trigger_mechanic_celebrate()
+func acquire_vehicle(cfg: Dictionary) -> Vehicle3D:
+	var vid: String = str(cfg.get("id", "V02"))
+	for v: Vehicle3D in vehicle_pool:
+		if not v.is_active_in_queue and not v.is_departing:
+			if vid == "V12":
+				var river_dir := _workshop_root.global_basis.x.normalized() if _workshop_root != null else Vector3(-1.0, 0.0, 1.0).normalized()
+				v.activate_from_pool(cfg, get_river_ship_spawn_pos(), Vector3(river_dir.z, 0.0, -river_dir.x))
+				v.rotation_degrees = Vector3(0.0, WORKSHOP_ROT_Y_DEG, 0.0)
+			else:
+				v.activate_from_pool(cfg, SPAWN_ENTRY_POS, get_lane_forward_dir())
+			return v
+	return null
 
 
 func _build_material_keep_and_warmup() -> void:
@@ -2097,14 +2214,6 @@ func apply_cosmetics(
 				_lamp.light_energy = 0.74
 			_:
 				_lamp.light_energy = 0.55
-
-
-func acquire_vehicle(cfg: Dictionary) -> Vehicle3D:
-	for v: Vehicle3D in vehicle_pool:
-		if not v.is_active_in_queue and not v.is_departing:
-			v.activate_from_pool(cfg, SPAWN_ENTRY_POS, get_lane_forward_dir())
-			return v
-	return null
 
 
 func get_lane_forward_dir() -> Vector3:
