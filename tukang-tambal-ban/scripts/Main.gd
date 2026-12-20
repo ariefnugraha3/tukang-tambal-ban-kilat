@@ -269,7 +269,7 @@ func _try_spawn_vehicle(forced_vehicle_id: String = "") -> bool:
 		var arr_sfx: String = str(cfg.get("sfx_arrive", ""))
 		if not arr_sfx.is_empty() and AudioManager != null:
 			AudioManager.play_sfx(arr_sfx, 1.0, -4.0)
-		ui.spawn_floating_text(str(cfg.get("title_1", "SPESIAL!")), v.get_label_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD)
+		ui.spawn_floating_text(Loc.special_title(v.vehicle_id, 1, str(cfg.get("title_1", Loc.t("fb_special")))), v.get_label_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD)
 
 	if free_slot == 0:
 		_begin_work_on_slot1()
@@ -296,7 +296,7 @@ func _begin_work_on_slot1() -> void:
 		return
 	if not v.has_started_service:
 		v.has_started_service = true
-		_apply_patience_bonus(v, SERVICE_START_PATIENCE_BONUS_RATIO, "+30% Sabar!", 0.35)
+		_apply_patience_bonus(v, SERVICE_START_PATIENCE_BONUS_RATIO, Loc.t("fb_patience_30"), 0.35)
 	if GameManager.is_special_vehicle(v.vehicle_id):
 		v.is_working_stage = 1
 		workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.BOLTS, v.vehicle_id)
@@ -335,7 +335,7 @@ func _compact_queue_and_advance(force_resume_slot1: bool = false) -> void:
 				# Maju antrean (masih menunggu, i > 0): +15% sabar.
 				# Jika masuk Slot 1 (i == 0 / mulai dilayani), cukup +30% di _begin_work_on_slot1 (bukan 45%).
 				if prev_slot > i and i > 0:
-					_apply_patience_bonus(v, QUEUE_ADVANCE_PATIENCE_BONUS_RATIO, "+15% Sabar!", 0.25)
+					_apply_patience_bonus(v, QUEUE_ADVANCE_PATIENCE_BONUS_RATIO, Loc.t("fb_patience_15"), 0.25)
 		else:
 			_queue[i] = null
 
@@ -385,7 +385,7 @@ func _handle_impatient_vehicles(lost_indices: Array[int]) -> void:
 		if AudioManager != null:
 			var ang_sfx: String = str(v.config.get("sfx_depart", "horn_angry")) if GameManager.is_special_vehicle(v.vehicle_id) else "horn_angry"
 			AudioManager.play_sfx(ang_sfx, 0.85)
-		ui.spawn_floating_text("KABUR! -1 ♥", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
+		ui.spawn_floating_text(Loc.t("fb_left"), v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
 		var exit_pos: Vector3 = workshop.get_river_ship_exit_pos() if v.vehicle_id == "V12" else WorkshopScene3D.EXIT_LEAVE_POS
 		v.move_to_world_pos(exit_pos, 0.72 if v.vehicle_id == "V12" else 0.48, func() -> void: v.deactivate_to_pool())
 
@@ -468,7 +468,7 @@ func _on_stage1_mistake(_reason: String) -> void:
 	workshop.trigger_mechanic_mistake()
 	var v: Vehicle3D = _queue[0]
 	if v != null:
-		ui.spawn_floating_text("SALAH URUT!", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
+		ui.spawn_floating_text(Loc.t("fb_wrong_order"), v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
 
 
 func _on_bolt_feedback(text: String, color: Color) -> void:
@@ -485,7 +485,7 @@ func _on_stage2_completed(is_perfect: bool) -> void:
 	v.play_squash_pop(0.9 if is_perfect else 0.6)
 	workshop.trigger_mechanic_patch_slam(is_perfect)
 	if is_perfect:
-		ui.spawn_floating_text("PERFECT! +25%", v.get_label_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD)
+		ui.spawn_floating_text(Loc.t("fb_perfect_25"), v.get_label_world_pos(), workshop.camera_rig.camera, Palette.ACCENT_GOLD)
 	v.is_working_stage = 3
 	workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP, v.vehicle_id)
 	ui.set_active_stage(3)
@@ -500,9 +500,9 @@ func _on_stage2_mistake(_reason: String) -> void:
 	if v != null:
 		if v.vehicle_id == "V07":
 			v.patience_remaining = maxf(0.1, v.patience_remaining - 3.0)
-			ui.spawn_floating_text("VIP KESAL! -3d", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
+			ui.spawn_floating_text(Loc.t("fb_vip_mad"), v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
 		else:
-			ui.spawn_floating_text("MELESET!", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
+			ui.spawn_floating_text(Loc.t("fb_miss"), v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
 
 
 func _on_stage3_pump_stroke(psi_norm: float) -> void:
@@ -526,9 +526,9 @@ func _on_stage3_exploded() -> void:
 	if v != null:
 		if v.vehicle_id == "V07":
 			v.patience_remaining = maxf(0.1, v.patience_remaining - 3.0)
-			ui.spawn_floating_text("BOOM! VIP -3d", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
+			ui.spawn_floating_text(Loc.t("fb_boom_vip"), v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
 		else:
-			ui.spawn_floating_text("BOOM! +1.5d", v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
+			ui.spawn_floating_text(Loc.t("fb_boom"), v.get_label_world_pos(), workshop.camera_rig.camera, Color("E8453C"))
 
 
 # --- Pause, Turbo, Monetization & Flow Handlers ---
@@ -592,7 +592,7 @@ func _on_turbo_requested() -> void:
 	if not GameManager.is_shift_active or _turbo_cooldown > 0.0 or AdsManager.is_busy():
 		return
 	if not _has_any_queued_vehicle():
-		ui.spawn_floating_text("ANTREAN KOSONG!", WorkshopScene3D.SLOT_POSITIONS[0] + Vector3(0.0, 0.8, 0.0), workshop.camera_rig.camera, Palette.CARAMEL)
+		ui.spawn_floating_text(Loc.t("fb_queue_empty"), WorkshopScene3D.SLOT_POSITIONS[0] + Vector3(0.0, 0.8, 0.0), workshop.camera_rig.camera, Palette.CARAMEL)
 		return
 	ui.stage_3.reset_hold_state()
 	ui.special_overlay.reset_hold_state()
@@ -663,7 +663,7 @@ func _on_rewarded_ad_completed(reward_type: String) -> void:
 			if AudioManager != null:
 				AudioManager.play_sfx("cash_register")
 				AudioManager.set_music_mode("ducked")
-			ui.recap_earned_label.text = "%s (+2x BONUS!)" % GameManager.format_rp(GameManager.shift_earned_money)
+			ui.mark_recap_doubled()
 			if bonus > 0:
 				ui.recap_double_btn.disabled = true
 				ui.sync_tread_button_state(ui.recap_double_btn)
@@ -711,7 +711,7 @@ func _on_special_substage_completed(_vid: String, stage_num: int) -> void:
 		v.set_water_leak_visible(false)
 	workshop.trigger_mechanic_patch_slam(true)
 	workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP if v.vehicle_id in ["V11", "V12"] else WorkshopScene3D.MechanicStage.PATCH, v.vehicle_id)
-	ui.spawn_floating_text("TAHAP 1 BERES!", v.get_label_world_pos(), workshop.camera_rig.camera, Palette.UI_EMERALD)
+	ui.spawn_floating_text(Loc.t("fb_stage1_done"), v.get_label_world_pos(), workshop.camera_rig.camera, Palette.UI_EMERALD)
 
 
 func _on_special_mistake_occurred(_vid: String, label: String) -> void:

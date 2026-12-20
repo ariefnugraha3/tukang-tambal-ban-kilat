@@ -37,12 +37,12 @@ func is_native_billing_available() -> bool:
 
 func show_rewarded(reward_type: String) -> void:
 	if _is_busy:
-		rewarded_ad_failed.emit(reward_type, "Iklan sedang berjalan.")
+		rewarded_ad_failed.emit(reward_type, Loc.t("ad_busy"))
 		return
 	_is_busy = true
 
 	if _native_admob != null and _native_admob.has_method("show_rewarded_ad"):
-		ad_simulation_started.emit("rewarded", "Memuat iklan hadiah...")
+		ad_simulation_started.emit("rewarded", Loc.t("ad_loading_rewarded"))
 		_native_admob.call("show_rewarded_ad", reward_type)
 		# Catatan: Saat SDK native terpasang, callback native perlu menyambungkan completion.
 		# Jika fallback belum diikat, selesaikan aman setelah jeda singkat agar tidak deadlock.
@@ -52,7 +52,7 @@ func show_rewarded(reward_type: String) -> void:
 		rewarded_ad_completed.emit(reward_type)
 		return
 
-	ad_simulation_started.emit("rewarded", "Simulasi Iklan Berhadiah (%s)..." % reward_type)
+	ad_simulation_started.emit("rewarded", Loc.tf("ad_sim_rewarded_fmt", [reward_type]))
 	await get_tree().create_timer(SIMULATION_DELAY_SEC, true, false, true).timeout
 	if not is_inside_tree():
 		_is_busy = false
@@ -73,7 +73,7 @@ func show_interstitial_if_eligible(day_number: int, is_ads_removed: bool) -> voi
 	_is_busy = true
 
 	if _native_admob != null and _native_admob.has_method("show_interstitial_ad"):
-		ad_simulation_started.emit("interstitial", "Memuat jeda iklan...")
+		ad_simulation_started.emit("interstitial", Loc.t("ad_loading_inter"))
 		_native_admob.call("show_interstitial_ad")
 		await get_tree().create_timer(SIMULATION_DELAY_SEC, true, false, true).timeout
 		_is_busy = false
@@ -81,7 +81,7 @@ func show_interstitial_if_eligible(day_number: int, is_ads_removed: bool) -> voi
 		interstitial_closed.emit()
 		return
 
-	ad_simulation_started.emit("interstitial", "Simulasi Iklan Jeda Hari...")
+	ad_simulation_started.emit("interstitial", Loc.t("ad_sim_inter"))
 	await get_tree().create_timer(SIMULATION_DELAY_SEC, true, false, true).timeout
 	if not is_inside_tree():
 		_is_busy = false
@@ -93,12 +93,12 @@ func show_interstitial_if_eligible(day_number: int, is_ads_removed: bool) -> voi
 
 func purchase_iap(product_id: String) -> void:
 	if _is_busy:
-		iap_failed.emit(product_id, "Transaksi lain sedang diproses.")
+		iap_failed.emit(product_id, Loc.t("iap_busy"))
 		return
 	_is_busy = true
 
 	if _native_billing != null and _native_billing.has_method("purchase"):
-		ad_simulation_started.emit("iap", "Memproses Google Play Billing...")
+		ad_simulation_started.emit("iap", Loc.t("iap_loading"))
 		_native_billing.call("purchase", product_id)
 		await get_tree().create_timer(SIMULATION_DELAY_SEC, true, false, true).timeout
 		_is_busy = false
@@ -106,7 +106,7 @@ func purchase_iap(product_id: String) -> void:
 		iap_purchased.emit(product_id)
 		return
 
-	ad_simulation_started.emit("iap", "Simulasi Pembelian IAP (%s)..." % product_id)
+	ad_simulation_started.emit("iap", Loc.tf("iap_sim_fmt", [product_id]))
 	await get_tree().create_timer(SIMULATION_DELAY_SEC, true, false, true).timeout
 	if not is_inside_tree():
 		_is_busy = false

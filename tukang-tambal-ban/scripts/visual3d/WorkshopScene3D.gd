@@ -141,6 +141,7 @@ var _rolling_door_rails_mi: MeshInstance3D = null
 var _rolling_door_slats_mi: MeshInstance3D = null
 var _rolling_door_bottom_bar: Node3D = null
 var _rolling_door_sign_node: Node3D = null
+var _closed_sign_lbl: Label3D = null
 var _rolling_door_closed_t: float = 1.0
 var _rolling_door_target_t: float = 1.0
 
@@ -229,6 +230,8 @@ func _ready() -> void:
 			GameManager.cosmetic_changed.connect(_on_cosmetic_changed)
 		if not GameManager.settings_changed.is_connected(_on_settings_changed):
 			GameManager.settings_changed.connect(_on_settings_changed)
+		if not GameManager.language_changed.is_connected(_on_language_changed):
+			GameManager.language_changed.connect(_on_language_changed)
 	else:
 		apply_cosmetics("tent_default", "pet_none")
 
@@ -236,6 +239,11 @@ func _ready() -> void:
 func _on_settings_changed() -> void:
 	if GameManager != null:
 		_reduced_motion_cached = GameManager.is_reduced_motion()
+
+
+func _on_language_changed(_lang_code: String) -> void:
+	if _closed_sign_lbl != null:
+		_closed_sign_lbl.text = Loc.t("sign_closed")
 
 
 func _setup_lighting_and_env() -> void:
@@ -1073,7 +1081,7 @@ func _build_rolling_door() -> void:
 
 	var closed_lbl := Label3D.new()
 	closed_lbl.name = "ClosedSignLabel"
-	closed_lbl.text = "TUTUP"
+	closed_lbl.text = Loc.t("sign_closed")
 	closed_lbl.font = Palette.font_display()
 	closed_lbl.pixel_size = 0.0042
 	closed_lbl.font_size = 46
@@ -1082,6 +1090,7 @@ func _build_rolling_door() -> void:
 	closed_lbl.outline_modulate = Palette.UI_ESPRESSO
 	closed_lbl.position = Vector3(0.0, 0.0, 0.034)
 	_rolling_door_sign_node.add_child(closed_lbl)
+	_closed_sign_lbl = closed_lbl
 
 	_apply_rolling_door_pose()
 

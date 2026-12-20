@@ -348,7 +348,7 @@ func _enter_substage(stage_num: int) -> void:
 	var key_title: String = "title_1" if stage_num == 1 else "title_2"
 	minigame_kind = str(_config.get(key_kind, "train_bolts"))
 
-	_title_lbl.text = str(_config.get(key_title, "EVENT SPESIAL!"))
+	_title_lbl.text = Loc.special_title(vehicle_id, stage_num, str(_config.get(key_title, Loc.t("fb_special"))))
 	_hint_lbl.text = ""
 	_hint_lbl.visible = false
 	_stage_pill_lbl.text = "● ○  1/2" if stage_num == 1 else "● ●  2/2"
@@ -491,7 +491,7 @@ func _advance_stage() -> void:
 	if current_stage_num == 1:
 		substage_completed.emit(vehicle_id, 1)
 		_enter_substage(2)
-		_show_feedback("LANJUT 2/2!", Palette.UI_EMERALD_DARK)
+		_show_feedback(Loc.t("fb_next_2_2"), Palette.UI_EMERALD_DARK)
 	else:
 		var perfect: bool = (_mistakes == 0)
 		var vid: String = vehicle_id
@@ -555,7 +555,7 @@ func _process(delta: float) -> void:
 						_plane_power = 0.0
 						reset_hold_state()
 						_update_progress(0, 100)
-						_register_mistake("KELEWAT!")
+						_register_mistake(Loc.t("fb_too_late"))
 						if AudioManager != null:
 							AudioManager.play_sfx("tire_pop", 1.1, -4.0)
 			if special_workbench_3d != null:
@@ -672,7 +672,7 @@ func _update_throttle_drag(pos: Vector2) -> void:
 		_plane_power = 0.0
 		_throttle_dragging = false
 		_update_progress(0, 100)
-		_register_mistake("KELEWAT!")
+		_register_mistake(Loc.t("fb_too_late"))
 		if AudioManager != null:
 			AudioManager.play_sfx("tire_pop", 1.1, -4.0)
 
@@ -715,7 +715,7 @@ func _handle_ship_bail_tap(pos: Vector2) -> void:
 		_on_center_button_down()
 		reset_hold_state()
 	else:
-		_show_feedback("TAP POMPA!", Palette.UI_AMBER_DARK)
+		_show_feedback(Loc.t("fb_tap_pump"), Palette.UI_AMBER_DARK)
 
 
 func _on_center_button_down() -> void:
@@ -737,7 +737,7 @@ func _on_center_button_down() -> void:
 				_plane_power = 0.0
 				reset_hold_state()
 				_update_progress(0, 100)
-				_register_mistake("KELEWAT!")
+				_register_mistake(Loc.t("fb_too_late"))
 		"ship_bail":
 			_center_hold_active = true
 			_center_hold_elapsed = 0.0
@@ -747,7 +747,7 @@ func _on_center_button_down() -> void:
 				special_workbench_3d.trigger_ship_bail_stroke()
 			if AudioManager != null:
 				AudioManager.play_sfx("water_plug", 0.92 + _ship_bail_pct * 0.35, -3.5)
-			_show_feedback("BYUR!", Palette.UI_EMERALD_DARK)
+			_show_feedback(Loc.t("fb_splash"), Palette.UI_EMERALD_DARK)
 			if _ship_bail_pct >= 1.0:
 				_advance_stage()
 
@@ -773,14 +773,14 @@ func _trigger_timing_bar_tap() -> void:
 		if dist <= _bar_gold_half:
 			if AudioManager != null:
 				AudioManager.play_sfx("patch_perfect")
-			_show_feedback("PERFECT!", Palette.ACCENT_GOLD)
+			_show_feedback(Loc.t("fb_perfect"), Palette.ACCENT_GOLD)
 		else:
 			if AudioManager != null:
 				AudioManager.play_sfx("tape_slap" if minigame_kind == "drone_cod" else "patch_good")
-			_show_feedback("PAS!" if minigame_kind == "train_steam" else "RAPAT!", Palette.UI_EMERALD_DARK)
+			_show_feedback(Loc.t("fb_nice_steam") if minigame_kind == "train_steam" else Loc.t("fb_sealed"), Palette.UI_EMERALD_DARK)
 		_advance_stage()
 	else:
-		_register_mistake("MELESET!")
+		_register_mistake(Loc.t("fb_miss"))
 
 
 func _train_slot_pos(slot_idx: int) -> Vector2:
@@ -803,7 +803,7 @@ func _handle_train_tap(pos: Vector2) -> void:
 	if best_slot == _train_active_slot and best_d <= 92.0:
 		_hit_train_active_slot()
 	else:
-		_register_mistake("MELESET!")
+		_register_mistake(Loc.t("fb_miss"))
 
 
 func _hit_train_active_slot() -> void:
@@ -816,8 +816,8 @@ func _hit_train_active_slot() -> void:
 		AudioManager.play_sfx("metal_clang", 0.95 + float(_train_hits) * 0.10)
 	if GameManager != null:
 		GameManager.vibrate_ms(26)
-	var shouts: Array[String] = ["KLANG!", "DUK!", "AMAN BOS!"]
-	_show_feedback("DOBEL KLANG!" if gained == 2 else shouts[mini(_train_hits - 1, shouts.size() - 1)], Palette.ACCENT_GOLD if gained == 2 else Palette.UI_EMERALD_DARK)
+	var shouts: Array[String] = [Loc.t("fb_clang1"), Loc.t("fb_clang2"), Loc.t("fb_clang3")]
+	_show_feedback(Loc.t("fb_double_clang") if gained == 2 else shouts[mini(_train_hits - 1, shouts.size() - 1)], Palette.ACCENT_GOLD if gained == 2 else Palette.UI_EMERALD_DARK)
 	_update_progress(_train_hits, TRAIN_TARGET_HITS)
 	if _train_hits >= TRAIN_TARGET_HITS:
 		_advance_stage()
@@ -857,17 +857,17 @@ func _trigger_heli_lock() -> void:
 			AudioManager.play_sfx("wrench_tap", 1.05 + float(_heli_locks) * 0.16)
 		if GameManager != null:
 			GameManager.vibrate_ms(30)
-		_show_feedback("DOBEL KLEK!" if doubled else ("KLEK!" if _heli_locks < HELI_TARGET_LOCKS else "KIPAS AMAN!"), Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
+		_show_feedback(Loc.t("fb_double_lock") if doubled else (Loc.t("fb_lock") if _heli_locks < HELI_TARGET_LOCKS else Loc.t("fb_rotor_safe")), Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
 		_update_progress(_heli_locks, HELI_TARGET_LOCKS)
 		if _heli_locks >= HELI_TARGET_LOCKS:
 			_advance_stage()
 	else:
-		_register_mistake("KECEPETAN!")
+		_register_mistake(Loc.t("fb_too_fast"))
 
 
 func _refresh_alt_buttons() -> void:
-	var l_txt: String = "KIRI" if minigame_kind == "heli_balance" else "POMPA"
-	var r_txt: String = "KANAN" if minigame_kind == "heli_balance" else "ENGKOL"
+	var l_txt: String = Loc.t("btn_left") if minigame_kind == "heli_balance" else Loc.t("btn_pump")
+	var r_txt: String = Loc.t("btn_right") if minigame_kind == "heli_balance" else Loc.t("btn_crank")
 	_btn_left.text = ">> %s <<" % l_txt if _alt_expect_left else l_txt
 	_btn_right.text = r_txt if _alt_expect_left else ">> %s <<" % r_txt
 	_set_btn_palette(
@@ -900,14 +900,14 @@ func _on_alt_button_pressed(is_left: bool) -> void:
 			AudioManager.play_sfx("pump_tick" if minigame_kind == "plane_crank" else "wrench_tap", 0.92 + float(_alt_strokes) * 0.10)
 		if GameManager != null:
 			GameManager.vibrate_ms(22)
-		_show_feedback("DOBEL!" if gained == 2 else ("SIP!" if is_left else "BRUM!"), Palette.ACCENT_GOLD if gained == 2 else Palette.UI_EMERALD_DARK)
+		_show_feedback(Loc.t("fb_double") if gained == 2 else (Loc.t("fb_sip") if is_left else Loc.t("fb_brum")), Palette.ACCENT_GOLD if gained == 2 else Palette.UI_EMERALD_DARK)
 		_update_progress(_alt_strokes, ALT_TARGET_STROKES)
 		_refresh_alt_buttons()
 		_update_target_badge()
 		if _alt_strokes >= ALT_TARGET_STROKES:
 			_advance_stage()
 	else:
-		_register_mistake("SALAH SISI!")
+		_register_mistake(Loc.t("fb_wrong_side"))
 
 
 func _drone_crack_screen_pos(idx: int) -> Vector2:
@@ -944,7 +944,7 @@ func _fix_drone_crack(idx: int) -> void:
 		AudioManager.play_sfx("tape_slap", 0.92 + float(_drone_tapes) * 0.10)
 	if GameManager != null:
 		GameManager.vibrate_ms(26)
-	_show_feedback("DOBEL LAKBAN!" if doubled else ("SRAAAK!" if idx < 2 else "COD AMAN!"), Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
+	_show_feedback(Loc.t("fb_double_tape") if doubled else (Loc.t("fb_rip") if idx < 2 else Loc.t("fb_cod_safe")), Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
 	_update_progress(_drone_tapes, DRONE_TARGET_TAPES)
 	if _drone_tapes >= DRONE_TARGET_TAPES:
 		_advance_stage()
@@ -963,7 +963,7 @@ func _handle_ship_tap(pos: Vector2) -> void:
 		if pos.distance_to(_ship_leak_screen_pos(i)) <= 66.0:
 			_plug_ship_leak(i)
 			return
-	_register_mistake("BYUR! MELESET!")
+	_register_mistake(Loc.t("fb_splash_miss"))
 
 
 func _plug_ship_leak(idx: int) -> void:
@@ -984,7 +984,7 @@ func _plug_ship_leak(idx: int) -> void:
 		AudioManager.play_sfx("water_plug", 0.92 + float(_ship_plugs) * 0.10)
 	if GameManager != null:
 		GameManager.vibrate_ms(28)
-	_show_feedback("DOBEL SUMBAT!" if doubled else "PLOP! MAMPET!", Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
+	_show_feedback(Loc.t("fb_double_plug") if doubled else Loc.t("fb_plop_plugged"), Palette.ACCENT_GOLD if doubled else Palette.UI_EMERALD_DARK)
 	_update_progress(_ship_plugs, SHIP_TARGET_PLUGS)
 	if _ship_plugs >= SHIP_TARGET_PLUGS:
 		_advance_stage()

@@ -171,7 +171,7 @@ func _on_bolt_pressed(index: int) -> void:
 		second_idx = _next_bolt_idx
 		_mark_bolt_done(second_idx)
 		_next_bolt_idx += 1
-		bolt_progress_feedback.emit("2x Baut!", Palette.UI_AMBER)
+		bolt_progress_feedback.emit(Loc.t("fb_double_bolt"), Palette.UI_AMBER)
 
 	if workbench_3d != null:
 		workbench_3d.trigger_stage1_unscrew(first_idx, _next_bolt_idx)

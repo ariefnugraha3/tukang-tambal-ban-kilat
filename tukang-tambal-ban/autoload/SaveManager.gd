@@ -69,6 +69,7 @@ const COSMETIC_DEFAULTS: Dictionary = {
 	"lamp": "lamp_default",
 }
 const VALID_QUALITY_PRESETS: Array[String] = ["auto", "low", "medium", "high"]
+const VALID_LANGUAGES: Array[String] = ["id", "en"]
 
 var save_path: String = DEFAULT_SAVE_PATH
 var state: Dictionary = {}
@@ -160,6 +161,7 @@ static func create_default_state() -> Dictionary:
 			"vibration_enabled": true,
 			"reduced_motion": false,
 			"quality_preset": "auto",
+			"language": "id",
 		},
 	}
 
@@ -180,6 +182,7 @@ func load_or_init() -> bool:
 
 	if not primary_exists and not bak_exists:
 		state = create_default_state()
+		_sync_loc_from_state()
 		save_now()
 		save_loaded.emit()
 		return true
@@ -190,6 +193,7 @@ func load_or_init() -> bool:
 		var loaded: Dictionary = _read_and_validate_file(candidate_path)
 		if not loaded.is_empty():
 			state = loaded
+			_sync_loc_from_state()
 			if candidate_path == bak_path:
 				# Pulihkan file utama dari backup yang masih sehat.
 				save_atomic_to(save_path, state)
@@ -198,10 +202,17 @@ func load_or_init() -> bool:
 
 	# Kedua file ada namun korup/tidak valid -> tampilkan ErrorScreen agar pemain tidak diam-diam kehilangan data.
 	has_corrupt_load_error = true
-	last_error_message = "Data simpanan rusak atau tidak dapat dibaca. Coba muat ulang atau mulai Bengkel Baru."
 	state = create_default_state()
+	_sync_loc_from_state()
+	last_error_message = Loc.t("save_corrupt")
 	save_load_failed.emit(last_error_message)
 	return false
+
+
+func _sync_loc_from_state() -> void:
+	var st_dict: Dictionary = state.get("settings", {}) as Dictionary
+	var lang_code: String = str(st_dict.get("language", "id")).to_lower()
+	Loc.set_lang(lang_code if (lang_code in VALID_LANGUAGES) else "id")
 
 
 func retry_load() -> bool:
@@ -212,6 +223,7 @@ func reset_to_new_game() -> bool:
 	has_corrupt_load_error = false
 	last_error_message = ""
 	state = create_default_state()
+	_sync_loc_from_state()
 	var ok: bool = save_now()
 	if ok:
 		save_loaded.emit()
@@ -412,6 +424,9 @@ func _sanitize_and_migrate(raw: Dictionary) -> Dictionary:
 		var preset: String = str(st_dict.get("quality_preset", "auto")).to_lower()
 		if preset in VALID_QUALITY_PRESETS:
 			out_settings["quality_preset"] = preset
+		var lang_code: String = str(st_dict.get("language", "id")).to_lower()
+		if lang_code in VALID_LANGUAGES:
+			out_settings["language"] = lang_code
 
 	return out
 

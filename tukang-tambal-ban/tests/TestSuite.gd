@@ -815,6 +815,36 @@ func _test_main_scene_gameplay_modals_back_and_orphans() -> void:
 	main_inst.ui.toggle_debug_panel()
 	_assert_eq(main_inst.ui.debug_panel.visible, false, "F1 toggles DebugPanel closed")
 
+	# Uji Lokalisasi Live (Bahasa Indonesia <-> English) + persistensi SaveManager
+	GameManager.set_language("en")
+	_assert_eq(Loc.lang, "en", "Loc switches to English")
+	_assert_eq(main_inst.ui.menu_play_btn.text, "Play", "Main menu Play translates to English")
+	_assert_eq(main_inst.ui.menu_shop_btn.text, "Shop & Upgrades", "Main menu Shop translates to English")
+	_assert_eq(main_inst.ui.menu_settings_btn.text, "Settings", "Main menu Settings translates to English")
+	_assert_eq(GameManager.format_rp(15000), "Rp 15,000", "Currency uses comma separator in English")
+	_assert_eq(ws._closed_sign_lbl.text, "CLOSED", "3D rolling door sign switches to CLOSED in English")
+	_assert_eq(Loc.special_title("V08", 1, "FALLBACK"), "STRAY TRAIN!", "Special vehicle V08 title translates")
+	_assert_eq(Loc.upgrade_name("wrench_level", "FALLBACK"), "Electric Wrench", "Upgrade name translates")
+	main_inst.ui.open_shop(false)
+	_assert_eq(main_inst.ui.shop_tabs.get_tab_title(0), "Tools", "Shop tab 0 translates to Tools")
+	_assert_eq(main_inst.ui.shop_tabs.get_tab_title(1), "Decor", "Shop tab 1 translates to Decor")
+	_assert_eq(main_inst.ui.shop_tabs.get_tab_title(2), "Bundles", "Shop tab 2 translates to Bundles")
+	main_inst.ui.close_all_modals()
+	SaveManager.save_now()
+	var reloaded_lang: Dictionary = SaveManager.load_from_path(TEST_SAVE_PATH)
+	_assert_eq(str((reloaded_lang["settings"] as Dictionary)["language"]), "en", "Language persists in encrypted save file")
+	GameManager.set_language("id")
+	_assert_eq(main_inst.ui.menu_play_btn.text, "Mulai", "Main menu reverts cleanly to Indonesian")
+	_assert_eq(ws._closed_sign_lbl.text, "TUTUP", "3D rolling door sign reverts to TUTUP in Indonesian")
+	_assert_eq(GameManager.format_rp(15000), "Rp 15.000", "Currency uses dot separator in Indonesian")
+
+	# Uji toggle music_enabled bekerja dua arah (ON -> OFF -> ON)
+	GameManager.set_setting("music_enabled", true)
+	main_inst.ui._music_toggle.pressed.emit()
+	_assert_eq(GameManager.is_music_enabled(), false, "Music toggle turns music OFF")
+	main_inst.ui._music_toggle.pressed.emit()
+	_assert_eq(GameManager.is_music_enabled(), true, "Music toggle turns music back ON")
+
 	# Bersihkan scene & file uji
 	main_inst.queue_free()
 	await get_tree().process_frame

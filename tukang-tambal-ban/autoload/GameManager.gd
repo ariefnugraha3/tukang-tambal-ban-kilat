@@ -11,6 +11,7 @@ signal day_ended(earned_money: int, vehicles_served: int, is_bankrupt: bool)
 signal upgrade_purchased(upgrade_id: String, new_level: int)
 signal cosmetic_changed(category: String, item_id: String)
 signal settings_changed()
+signal language_changed(lang_code: String)
 signal pause_state_changed(is_paused: bool)
 signal quality_settings_applied(scale_3d: float, msaa_mode: Viewport.MSAA)
 signal iap_state_changed()
@@ -329,6 +330,7 @@ func _ready() -> void:
 	if AdsManager != null and not AdsManager.iap_purchased.is_connected(_on_iap_purchased):
 		AdsManager.iap_purchased.connect(_on_iap_purchased)
 
+	Loc.set_lang(get_language())
 	apply_runtime_graphics_quality()
 	_sync_audio_and_haptics()
 
@@ -589,9 +591,29 @@ func get_quality_preset() -> String:
 	return str(settings.get("quality_preset", "auto"))
 
 
+func get_language() -> String:
+	var settings: Dictionary = _state().get("settings", {}) as Dictionary
+	var code: String = str(settings.get("language", "id")).to_lower()
+	return "en" if code == "en" else "id"
+
+
+func set_language(lang_code: String) -> void:
+	var normalized: String = "en" if lang_code.to_lower() == "en" else "id"
+	set_setting("language", normalized)
+
+
 func set_setting(key: String, value: Variant) -> void:
 	var st: Dictionary = _state()
 	var settings: Dictionary = st.get("settings", {}) as Dictionary
+	if key == "language":
+		var norm_lang: String = "en" if str(value).to_lower() == "en" else "id"
+		settings["language"] = norm_lang
+		st["settings"] = settings
+		Loc.set_lang(norm_lang)
+		SaveManager.request_save()
+		language_changed.emit(norm_lang)
+		settings_changed.emit()
+		return
 	settings[key] = value
 	st["settings"] = settings
 	_sync_audio_and_haptics()
@@ -904,10 +926,11 @@ static func format_rp(amount: int) -> String:
 	var s: String = str(absi(amount))
 	var out: String = ""
 	var count: int = 0
+	var sep: String = "," if Loc.is_en() else "."
 	for i: int in range(s.length() - 1, -1, -1):
 		out = s[i] + out
 		count += 1
 		if count == 3 and i > 0:
-			out = "." + out
+			out = sep + out
 			count = 0
 	return ("-Rp " if neg else "Rp ") + out

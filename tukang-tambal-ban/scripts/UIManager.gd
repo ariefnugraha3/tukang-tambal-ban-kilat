@@ -159,33 +159,247 @@ class RollingDoorBackdrop:
 class TireTreadBackdrop:
 	extends Control
 
+	static var _seed_counter: int = 1
+
 	var accent_col: Color = Palette.UI_AMBER
 	var is_pressed: bool = false
 	var is_hovered: bool = false
 	var is_disabled: bool = false
 	var is_compact: bool = false
 
-	var _sb_shadow: StyleBoxFlat = null
-	var _sb_base: StyleBoxFlat = null
-	var _sb_rim: StyleBoxFlat = null
+	var _worn_seed: int = 1
+	var _cached_w: float = -1.0
+	var _cached_h: float = -1.0
+	var _cached_compact: bool = false
+	var _outer_pts: PackedVector2Array = PackedVector2Array()
+	var _inner_pts: PackedVector2Array = PackedVector2Array()
+	var _top_profile: PackedVector2Array = PackedVector2Array()
+	var _bot_profile: PackedVector2Array = PackedVector2Array()
+	var _scuff_segs: Array[PackedVector2Array] = []
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		clip_contents = true
-		_sb_shadow = StyleBoxFlat.new()
-		_sb_shadow.bg_color = Color(0.10, 0.12, 0.14, 0.30)
-		_sb_shadow.set_corner_radius_all(4)
+		clip_contents = false
+		_worn_seed = _seed_counter
+		_seed_counter += 1
 
-		_sb_base = StyleBoxFlat.new()
-		_sb_base.bg_color = Color("231F1C")
-		_sb_base.set_corner_radius_all(3)
+	static func _hash01(seed_val: int, idx: int) -> float:
+		var n: int = (seed_val * 374761393 + idx * 668265263) ^ ((seed_val + idx) * 1274126177)
+		n = (n ^ (n >> 13)) * 1274126177
+		n = n ^ (n >> 16)
+		return float(n & 0x7FFF) / 32767.0
 
-		_sb_rim = StyleBoxFlat.new()
-		_sb_rim.bg_color = Color(0, 0, 0, 0)
-		_sb_rim.border_color = Color("191614")
-		_sb_rim.set_border_width_all(2)
-		_sb_rim.border_width_bottom = 4
-		_sb_rim.set_corner_radius_all(3)
+	func _rebuild_worn_shape(w: float, body_h: float) -> void:
+		_cached_w = w
+		_cached_h = body_h
+		_cached_compact = is_compact
+		_outer_pts.clear()
+		_inner_pts.clear()
+		_top_profile.clear()
+		_bot_profile.clear()
+		_scuff_segs.clear()
+
+		var s: int = _worn_seed
+		var max_wear: float = 2.0 if is_compact else 3.2
+		var chip_min: float = 2.0 if is_compact else 3.2
+		var chip_max: float = 3.4 if is_compact else 5.8
+		var seg_step: float = 16.0 if is_compact else 22.0
+		var v_step: float = 11.0 if is_compact else 13.0
+
+		# Sudut miring tak rata seperti pinggiran ban terkikis aspal
+		var c_tl_x: float = lerpf(3.0 if is_compact else 4.0, 5.5 if is_compact else 9.0, _hash01(s, 1))
+		var c_tl_y: float = lerpf(2.5 if is_compact else 3.5, 5.0 if is_compact else 8.0, _hash01(s, 2))
+		var c_tr_x: float = lerpf(3.0 if is_compact else 4.0, 5.5 if is_compact else 9.0, _hash01(s, 3))
+		var c_tr_y: float = lerpf(2.5 if is_compact else 3.5, 5.0 if is_compact else 8.0, _hash01(s, 4))
+		var c_br_x: float = lerpf(3.0 if is_compact else 4.0, 5.5 if is_compact else 9.0, _hash01(s, 5))
+		var c_br_y: float = lerpf(2.5 if is_compact else 3.5, 5.0 if is_compact else 8.0, _hash01(s, 6))
+		var c_bl_x: float = lerpf(3.0 if is_compact else 4.0, 5.5 if is_compact else 9.0, _hash01(s, 7))
+		var c_bl_y: float = lerpf(2.5 if is_compact else 3.5, 5.0 if is_compact else 8.0, _hash01(s, 8))
+
+		var pts := PackedVector2Array()
+		var idx_seq: int = 10
+
+		# Tepi atas (kiri -> kanan)
+		pts.append(Vector2(c_tl_x, lerpf(0.0, 1.4, _hash01(s, idx_seq))))
+		_top_profile.append(pts[pts.size() - 1])
+		idx_seq += 1
+		var x_cur: float = c_tl_x + seg_step * lerpf(0.55, 1.0, _hash01(s, idx_seq))
+		idx_seq += 1
+		var last_was_chip: bool = false
+		while x_cur < w - c_tr_x - 8.0:
+			var roll: float = _hash01(s, idx_seq)
+			idx_seq += 1
+			if (not last_was_chip) and roll > 0.60:
+				# Takikan kecil terkikis (trapesium tak simetris)
+				var ch_w: float = lerpf(5.0 if is_compact else 7.0, 9.0 if is_compact else 15.0, _hash01(s, idx_seq))
+				var ch_d: float = lerpf(chip_min, chip_max, _hash01(s, idx_seq + 1))
+				var slope_in: float = lerpf(1.8, 3.8, _hash01(s, idx_seq + 2))
+				idx_seq += 3
+				if x_cur + ch_w < w - c_tr_x - 4.0:
+					var p0 := Vector2(x_cur, lerpf(0.0, 1.2, _hash01(s, idx_seq)))
+					var p1 := Vector2(x_cur + slope_in, ch_d)
+					var p2 := Vector2(x_cur + ch_w - slope_in * 0.7, ch_d * lerpf(0.82, 1.0, _hash01(s, idx_seq + 1)))
+					var p3 := Vector2(x_cur + ch_w, lerpf(0.0, 1.4, _hash01(s, idx_seq + 2)))
+					idx_seq += 3
+					for cp: Vector2 in [p0, p1, p2, p3]:
+						pts.append(cp)
+						_top_profile.append(cp)
+					_scuff_segs.append(PackedVector2Array([p1 + Vector2(-1.0, 1.6), p2 + Vector2(1.0, 1.4)]))
+					x_cur += ch_w + seg_step * lerpf(0.65, 1.2, _hash01(s, idx_seq))
+					idx_seq += 1
+					last_was_chip = true
+					continue
+			var wy: float = lerpf(0.0, max_wear * 0.65, _hash01(s, idx_seq))
+			idx_seq += 1
+			var wp := Vector2(x_cur, wy)
+			pts.append(wp)
+			_top_profile.append(wp)
+			x_cur += seg_step * lerpf(0.6, 1.15, _hash01(s, idx_seq))
+			idx_seq += 1
+			last_was_chip = false
+		var top_end := Vector2(w - c_tr_x, lerpf(0.0, 1.4, _hash01(s, idx_seq)))
+		pts.append(top_end)
+		_top_profile.append(top_end)
+		idx_seq += 1
+
+		# Tepi kanan (atas -> bawah)
+		pts.append(Vector2(w - lerpf(0.0, 1.2, _hash01(s, idx_seq)), c_tr_y))
+		idx_seq += 1
+		var y_cur: float = c_tr_y + v_step * lerpf(0.7, 1.1, _hash01(s, idx_seq))
+		idx_seq += 1
+		var r_nicked: bool = false
+		while y_cur < body_h - c_br_y - 6.0:
+			var roll_r: float = _hash01(s, idx_seq)
+			idx_seq += 1
+			if (not r_nicked) and body_h >= 38.0 and roll_r > 0.58:
+				var nd: float = lerpf(2.2 if is_compact else 2.8, 3.6 if is_compact else 4.8, _hash01(s, idx_seq))
+				var nw: float = lerpf(4.5, 8.0, _hash01(s, idx_seq + 1))
+				idx_seq += 2
+				if y_cur + nw < body_h - c_br_y - 3.0:
+					pts.append(Vector2(w - lerpf(0.0, 0.8, _hash01(s, idx_seq)), y_cur))
+					pts.append(Vector2(w - nd, y_cur + nw * 0.5))
+					pts.append(Vector2(w - lerpf(0.0, 0.9, _hash01(s, idx_seq + 1)), y_cur + nw))
+					idx_seq += 2
+					r_nicked = true
+					y_cur += nw + v_step
+					continue
+			pts.append(Vector2(w - lerpf(0.0, max_wear * 0.55, _hash01(s, idx_seq)), y_cur))
+			idx_seq += 1
+			y_cur += v_step * lerpf(0.75, 1.2, _hash01(s, idx_seq))
+			idx_seq += 1
+		pts.append(Vector2(w - lerpf(0.0, 1.2, _hash01(s, idx_seq)), body_h - c_br_y))
+		idx_seq += 1
+
+		# Tepi bawah (kanan -> kiri)
+		var bot_r := Vector2(w - c_br_x, body_h - lerpf(0.0, 1.4, _hash01(s, idx_seq)))
+		pts.append(bot_r)
+		_bot_profile.append(bot_r)
+		idx_seq += 1
+		var bx_cur: float = w - c_br_x - seg_step * lerpf(0.55, 1.0, _hash01(s, idx_seq))
+		idx_seq += 1
+		last_was_chip = false
+		while bx_cur > c_bl_x + 8.0:
+			var roll_b: float = _hash01(s, idx_seq)
+			idx_seq += 1
+			if (not last_was_chip) and roll_b > 0.56:
+				var ch_w: float = lerpf(5.0 if is_compact else 7.0, 9.0 if is_compact else 15.0, _hash01(s, idx_seq))
+				var ch_d: float = lerpf(chip_min, chip_max, _hash01(s, idx_seq + 1))
+				var slope_in: float = lerpf(1.8, 3.8, _hash01(s, idx_seq + 2))
+				idx_seq += 3
+				if bx_cur - ch_w > c_bl_x + 4.0:
+					var bp0 := Vector2(bx_cur, body_h - lerpf(0.0, 1.2, _hash01(s, idx_seq)))
+					var bp1 := Vector2(bx_cur - slope_in, body_h - ch_d)
+					var bp2 := Vector2(bx_cur - ch_w + slope_in * 0.7, body_h - ch_d * lerpf(0.82, 1.0, _hash01(s, idx_seq + 1)))
+					var bp3 := Vector2(bx_cur - ch_w, body_h - lerpf(0.0, 1.4, _hash01(s, idx_seq + 2)))
+					idx_seq += 3
+					for bp: Vector2 in [bp0, bp1, bp2, bp3]:
+						pts.append(bp)
+						_bot_profile.append(bp)
+					_scuff_segs.append(PackedVector2Array([bp1 + Vector2(1.0, -1.6), bp2 + Vector2(-1.0, -1.4)]))
+					bx_cur -= ch_w + seg_step * lerpf(0.65, 1.2, _hash01(s, idx_seq))
+					idx_seq += 1
+					last_was_chip = true
+					continue
+			var by: float = body_h - lerpf(0.0, max_wear * 0.65, _hash01(s, idx_seq))
+			idx_seq += 1
+			var bwp := Vector2(bx_cur, by)
+			pts.append(bwp)
+			_bot_profile.append(bwp)
+			bx_cur -= seg_step * lerpf(0.6, 1.15, _hash01(s, idx_seq))
+			idx_seq += 1
+			last_was_chip = false
+		var bot_l := Vector2(c_bl_x, body_h - lerpf(0.0, 1.4, _hash01(s, idx_seq)))
+		pts.append(bot_l)
+		_bot_profile.append(bot_l)
+		idx_seq += 1
+		_bot_profile.reverse()
+
+		# Tepi kiri (bawah -> atas)
+		pts.append(Vector2(lerpf(0.0, 1.2, _hash01(s, idx_seq)), body_h - c_bl_y))
+		idx_seq += 1
+		var ly_cur: float = body_h - c_bl_y - v_step * lerpf(0.7, 1.1, _hash01(s, idx_seq))
+		idx_seq += 1
+		var l_nicked: bool = false
+		while ly_cur > c_tl_y + 6.0:
+			var roll_l: float = _hash01(s, idx_seq)
+			idx_seq += 1
+			if (not l_nicked) and body_h >= 38.0 and roll_l > 0.56:
+				var nd: float = lerpf(2.2 if is_compact else 2.8, 3.6 if is_compact else 4.8, _hash01(s, idx_seq))
+				var nw: float = lerpf(4.5, 8.0, _hash01(s, idx_seq + 1))
+				idx_seq += 2
+				if ly_cur - nw > c_tl_y + 3.0:
+					pts.append(Vector2(lerpf(0.0, 0.8, _hash01(s, idx_seq)), ly_cur))
+					pts.append(Vector2(nd, ly_cur - nw * 0.5))
+					pts.append(Vector2(lerpf(0.0, 0.9, _hash01(s, idx_seq + 1)), ly_cur - nw))
+					idx_seq += 2
+					l_nicked = true
+					ly_cur -= nw + v_step
+					continue
+			pts.append(Vector2(lerpf(0.0, max_wear * 0.55, _hash01(s, idx_seq)), ly_cur))
+			idx_seq += 1
+			ly_cur -= v_step * lerpf(0.75, 1.2, _hash01(s, idx_seq))
+			idx_seq += 1
+		pts.append(Vector2(lerpf(0.0, 1.2, _hash01(s, idx_seq)), c_tl_y))
+		_outer_pts = pts
+
+		# Poligon dalam (sedikit menyusut dari luar agar bingkai karet gelap selalu memeluk takikan)
+		var cx: float = w * 0.5
+		var cy: float = body_h * 0.5
+		var rim_in: float = 1.8 if is_compact else 2.5
+		_inner_pts = PackedVector2Array()
+		for p: Vector2 in _outer_pts:
+			var dx: float = p.x - cx
+			var dy: float = p.y - cy
+			var sx_in: float = rim_in if dx > 0.0 else -rim_in
+			var sy_in: float = rim_in if dy > 0.0 else -rim_in
+			var ix: float = clampf(p.x - sx_in, 2.0, maxf(2.0, w - 2.0))
+			var iy: float = clampf(p.y - sy_in, 2.0, maxf(2.0, body_h - 2.0))
+			_inner_pts.append(Vector2(ix, iy))
+
+	static func _sample_profile_y(profile: PackedVector2Array, x: float, fallback: float) -> float:
+		var count: int = profile.size()
+		if count < 2:
+			return fallback
+		if x <= profile[0].x:
+			return profile[0].y
+		if x >= profile[count - 1].x:
+			return profile[count - 1].y
+		for i: int in count - 1:
+			var a: Vector2 = profile[i]
+			var b: Vector2 = profile[i + 1]
+			if x >= a.x and x <= b.x:
+				var span: float = b.x - a.x
+				if span <= 0.001:
+					return maxf(a.y, b.y)
+				return lerpf(a.y, b.y, (x - a.x) / span)
+		return fallback
+
+	static func _shift_poly(pts: PackedVector2Array, offset: Vector2) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		out.resize(pts.size())
+		for i: int in pts.size():
+			out[i] = pts[i] + offset
+		return out
 
 	func _draw() -> void:
 		var w: float = size.x
@@ -193,33 +407,25 @@ class TireTreadBackdrop:
 		if w < 24.0 or h < 20.0:
 			return
 
-		var corner_r: int = 2 if is_compact else (3 if minf(w, h) < 50.0 else 4)
-		_sb_shadow.set_corner_radius_all(corner_r)
-		_sb_base.set_corner_radius_all(maxi(1, corner_r - 1))
-		_sb_rim.set_corner_radius_all(maxi(1, corner_r - 1))
-		_sb_rim.border_width_bottom = 2 if is_compact else 4
-		_sb_rim.border_width_left = 1 if is_compact else 2
-		_sb_rim.border_width_right = 1 if is_compact else 2
-		_sb_rim.border_width_top = 1 if is_compact else 2
-
 		var press_y: float = (1.5 if is_compact else 2.0) if (is_pressed and not is_disabled) else 0.0
 		var body_h: float = h - (2.0 if is_compact else 3.0)
-		var top_y: float = press_y
-		var pad_x: float = 2.0 if is_compact else 4.0
-		var inner_rect := Rect2(pad_x, top_y + 2.0, maxf(4.0, w - pad_x * 2.0), maxf(8.0, body_h - 4.0))
+		if (not is_equal_approx(_cached_w, w)) or (not is_equal_approx(_cached_h, body_h)) or _cached_compact != is_compact or _outer_pts.is_empty():
+			_rebuild_worn_shape(w, body_h)
 
-		if is_disabled:
-			_sb_base.bg_color = Color("524C47")
-			_sb_rim.border_color = Color("3E3935")
-		else:
-			_sb_base.bg_color = Color("231F1C")
-			_sb_rim.border_color = Color("191614")
+		var outer_draw: PackedVector2Array = _shift_poly(_outer_pts, Vector2(0.0, press_y))
+		var inner_draw: PackedVector2Array = _shift_poly(_inner_pts, Vector2(0.0, press_y))
 
+		var col_base: Color = Color("524C47") if is_disabled else Color("231F1C")
+		var col_rim: Color = Color("3E3935") if is_disabled else Color("171412")
+		var col_shadow: Color = Color(0.10, 0.12, 0.14, 0.32)
+
+		# Bayangan mengikuti siluet pinggiran ban yang terkikis
 		if not is_pressed and not is_disabled:
-			draw_style_box(_sb_shadow, Rect2(1.0, 3.0 if is_compact else 4.0, w - 2.0, body_h))
-		draw_style_box(_sb_base, Rect2(0.0, top_y, w, body_h))
+			draw_colored_polygon(_shift_poly(_outer_pts, Vector2(1.0, 2.8 if is_compact else 4.0)), col_shadow)
 
-		# Pola tapak ban karet adaptif (menyesuaikan ukuran tombol kecil 48x48 hingga tombol lebar)
+		# Dasar karet gelap penuh & bagian dalam tapak ban
+		draw_colored_polygon(outer_draw, col_base)
+
 		var lift: float = (0.06 if is_hovered else (-0.05 if is_pressed else 0.0)) if not is_disabled else 0.0
 		var base_hi: Color = Color("6C6660") if is_disabled else Color("554F4A")
 		var base_mid: Color = Color("615B56") if is_disabled else Color("4B4540")
@@ -230,49 +436,60 @@ class TireTreadBackdrop:
 		var col_groove: Color = Color("433E3A") if is_disabled else Color("1C1917")
 		var col_sipe: Color = Color("4D4743") if is_disabled else Color("2A2623")
 
-		var ix0: float = inner_rect.position.x
-		var ix1: float = inner_rect.end.x
-		var iy0: float = inner_rect.position.y
-		var ih: float = inner_rect.size.y
+		# Isi seluruh bidang dalam yang mengikuti takikan terkikis
+		draw_colored_polygon(inner_draw, col_blk_mid)
+
+		var rim_pad: float = 2.0 if is_compact else 2.6
+		var ix0: float = 3.5 if is_compact else 5.5
+		var ix1: float = w - (3.5 if is_compact else 5.5)
+		var iy0: float = press_y + rim_pad
+		var ih: float = maxf(8.0, body_h - rim_pad * 2.0)
 		var sh_h: float = maxf(5.0, roundf(ih * (0.20 if is_compact else 0.23)))
 		var gr_h: float = 2.0 if is_compact else 3.0
 		var c_y0: float = iy0 + sh_h + gr_h
 		var c_y1: float = iy0 + ih - sh_h - gr_h
 		var c_h: float = maxf(6.0, c_y1 - c_y0)
 
-		draw_rect(Rect2(ix0 + 2.0, iy0, maxf(2.0, (ix1 - ix0) - 4.0), ih), col_blk_mid)
+		# Alur horizontal utama
 		draw_rect(Rect2(ix0 + 1.0, iy0 + sh_h, maxf(2.0, (ix1 - ix0) - 2.0), gr_h), col_groove)
 		draw_rect(Rect2(ix0 + 1.0, c_y1, maxf(2.0, (ix1 - ix0) - 2.0), gr_h), col_groove)
 		if c_h >= 12.0:
 			draw_rect(Rect2(ix0 + 1.0, c_y0 + c_h * 0.5 - 1.0, maxf(2.0, (ix1 - ix0) - 2.0), 2.0), col_groove)
 
+		# Blok bahu & chevron mengikuti kontur atas/bawah terkikis agar tak keluar dari garis ban
 		var step: float = 20.0 if (is_compact or w < 105.0) else 28.0
 		var slant: float = 3.0 if is_compact else 4.0
-		var sx: float = ix0 + 3.0
+		var sx: float = ix0 + 2.0
 		while sx < ix1 - 4.0:
-			var bx1: float = minf(sx + step - 3.0, ix1 - 3.0)
+			var bx1: float = minf(sx + step - 3.0, ix1 - 2.0)
 			if bx1 <= sx + 3.0:
 				break
-			var top_poly := PackedVector2Array([
-				Vector2(sx, iy0), Vector2(bx1, iy0),
-				Vector2(bx1 - slant, iy0 + sh_h), Vector2(sx - slant, iy0 + sh_h),
-			])
-			draw_colored_polygon(top_poly, col_blk_hi)
-			if not is_compact and (bx1 - sx) >= 14.0:
-				draw_line(Vector2(sx + 2.0, iy0 + sh_h * 0.52), Vector2(sx + 8.0, iy0 + sh_h * 0.34), col_sipe, 1.1)
-				draw_line(Vector2(sx + 8.0, iy0 + sh_h * 0.34), Vector2(sx + 13.0, iy0 + sh_h * 0.62), col_sipe, 1.1)
-			draw_line(Vector2(bx1, iy0), Vector2(bx1 - slant, iy0 + sh_h), col_groove, 2.0 if is_compact else 2.5)
+			var ty_l: float = maxf(iy0, press_y + _sample_profile_y(_top_profile, sx, 0.0) + rim_pad)
+			var ty_r: float = maxf(iy0, press_y + _sample_profile_y(_top_profile, bx1, 0.0) + rim_pad)
+			if ty_l < iy0 + sh_h - 1.0 and ty_r < iy0 + sh_h - 1.0:
+				var top_poly := PackedVector2Array([
+					Vector2(sx, ty_l), Vector2(bx1, ty_r),
+					Vector2(bx1 - slant, iy0 + sh_h), Vector2(sx - slant, iy0 + sh_h),
+				])
+				draw_colored_polygon(top_poly, col_blk_hi)
+				if not is_compact and (bx1 - sx) >= 14.0 and maxf(ty_l, ty_r) < iy0 + sh_h * 0.42:
+					draw_line(Vector2(sx + 2.0, iy0 + sh_h * 0.54), Vector2(sx + 8.0, iy0 + sh_h * 0.36), col_sipe, 1.1)
+					draw_line(Vector2(sx + 8.0, iy0 + sh_h * 0.36), Vector2(sx + 13.0, iy0 + sh_h * 0.64), col_sipe, 1.1)
+				draw_line(Vector2(bx1, ty_r), Vector2(bx1 - slant, iy0 + sh_h), col_groove, 2.0 if is_compact else 2.5)
 
 			var bot_y: float = c_y1 + gr_h
-			var bot_poly := PackedVector2Array([
-				Vector2(sx - slant, bot_y), Vector2(bx1 - slant, bot_y),
-				Vector2(bx1, iy0 + ih), Vector2(sx, iy0 + ih),
-			])
-			draw_colored_polygon(bot_poly, col_blk_lo)
-			if not is_compact and (bx1 - sx) >= 14.0:
-				draw_line(Vector2(sx + 1.0, bot_y + sh_h * 0.48), Vector2(sx + 7.0, bot_y + sh_h * 0.68), col_sipe, 1.1)
-				draw_line(Vector2(sx + 7.0, bot_y + sh_h * 0.68), Vector2(sx + 12.0, bot_y + sh_h * 0.38), col_sipe, 1.1)
-			draw_line(Vector2(bx1 - slant, bot_y), Vector2(bx1, iy0 + ih), col_groove, 2.0 if is_compact else 2.5)
+			var by_l: float = minf(iy0 + ih, press_y + _sample_profile_y(_bot_profile, sx, body_h) - rim_pad)
+			var by_r: float = minf(iy0 + ih, press_y + _sample_profile_y(_bot_profile, bx1, body_h) - rim_pad)
+			if by_l > bot_y + 1.0 and by_r > bot_y + 1.0:
+				var bot_poly := PackedVector2Array([
+					Vector2(sx - slant, bot_y), Vector2(bx1 - slant, bot_y),
+					Vector2(bx1, by_r), Vector2(sx, by_l),
+				])
+				draw_colored_polygon(bot_poly, col_blk_lo)
+				if not is_compact and (bx1 - sx) >= 14.0 and minf(by_l, by_r) > bot_y + sh_h * 0.58:
+					draw_line(Vector2(sx + 1.0, bot_y + sh_h * 0.48), Vector2(sx + 7.0, bot_y + sh_h * 0.68), col_sipe, 1.1)
+					draw_line(Vector2(sx + 7.0, bot_y + sh_h * 0.68), Vector2(sx + 12.0, bot_y + sh_h * 0.38), col_sipe, 1.1)
+				draw_line(Vector2(bx1 - slant, bot_y), Vector2(bx1, by_r), col_groove, 2.0 if is_compact else 2.5)
 
 			var mid_y: float = c_y0 + c_h * 0.5
 			draw_line(Vector2(sx + 3.0, c_y0), Vector2(sx + 9.0, mid_y), col_groove, 1.8 if is_compact else 2.2)
@@ -280,18 +497,32 @@ class TireTreadBackdrop:
 			sx += step
 
 		# Scrim gelap merata penuh di jalur teks tengah agar seluruh label tajam terbaca!
-		draw_rect(Rect2(ix0 + 2.0, c_y0 - 2.0, maxf(2.0, (ix1 - ix0) - 4.0), c_h + 4.0), Color(0.11, 0.09, 0.08, 0.34 if is_disabled else 0.44))
-		draw_rect(Rect2(ix0 + 6.0, iy0 + 1.0, maxf(2.0, (ix1 - ix0) - 12.0), 1.5), Color(1.0, 0.97, 0.90, 0.08 if is_disabled else 0.12))
+		draw_rect(Rect2(ix0 + 1.0, c_y0 - 2.0, maxf(2.0, (ix1 - ix0) - 2.0), c_h + 4.0), Color(0.11, 0.09, 0.08, 0.34 if is_disabled else 0.44))
 
-		# Strip aksen samping (warna menunjukkan fungsi tombol: kuning/hijau/merah/krem)
+		# Strip aksen samping sedikit menjorok ke dalam agar aman di balik takikan pinggir ban
 		var acc_w: float = 3.0 if (is_compact or w < 85.0) else 5.0
-		var acc_pad: float = 4.0 if is_compact else 5.0
+		var acc_in: float = 4.5 if is_compact else 6.0
+		var acc_pad: float = 5.5 if is_compact else 7.5
 		var acc_h: float = maxf(6.0, body_h - acc_pad * 2.0)
 		var eff_acc: Color = accent_col.lerp(Color("6D6762"), 0.72) if is_disabled else accent_col
-		draw_rect(Rect2(2.0, top_y + acc_pad, acc_w, acc_h), eff_acc)
-		draw_rect(Rect2(w - 2.0 - acc_w, top_y + acc_pad, acc_w, acc_h), eff_acc)
+		draw_rect(Rect2(acc_in, press_y + acc_pad, acc_w, acc_h), eff_acc)
+		draw_rect(Rect2(w - acc_in - acc_w, press_y + acc_pad, acc_w, acc_h), eff_acc)
 
-		draw_style_box(_sb_rim, Rect2(0.0, top_y, w, body_h))
+		# Bekas gesekan lembut tepat di sekitar bagian yang terkikis
+		var scuff_col: Color = Color(1.0, 0.96, 0.88, 0.10 if is_disabled else 0.16)
+		for seg: PackedVector2Array in _scuff_segs:
+			if seg.size() >= 2:
+				draw_line(seg[0] + Vector2(0.0, press_y), seg[1] + Vector2(0.0, press_y), scuff_col, 1.2)
+
+		# Bingkai luar terkikis (tertutup rapi) dengan ketebalan ekstra di bawah untuk kesan 3D ban
+		var loop_pts: PackedVector2Array = outer_draw.duplicate()
+		loop_pts.append(outer_draw[0])
+		draw_polyline(loop_pts, col_rim, 1.8 if is_compact else 2.6, true)
+		var rim_bot_pts := PackedVector2Array()
+		for bp: Vector2 in _bot_profile:
+			rim_bot_pts.append(bp + Vector2(0.0, press_y + 1.0))
+		if rim_bot_pts.size() >= 2:
+			draw_polyline(rim_bot_pts, col_rim, 2.0 if is_compact else 3.2, true)
 
 const LAYER_HUD: int = 10
 const LAYER_MENU: int = 15
@@ -348,6 +579,7 @@ var menu_play_btn: Button = null
 var menu_shop_btn: Button = null
 var menu_settings_btn: Button = null
 var menu_credits_btn: Button = null
+var menu_lang_btn: Button = null
 var credits_modal: Control = null
 var credits_close_btn: Button = null
 
@@ -357,6 +589,11 @@ var recap_earned_label: Label = null
 var recap_served_label: Label = null
 var recap_double_btn: Button = null
 var recap_continue_btn: Button = null
+var _recap_day_num: int = 1
+var _recap_earned: int = 0
+var _recap_served: int = 0
+var _recap_bankrupt: bool = false
+var _recap_doubled: bool = false
 
 var shop_modal: Control = null
 var shop_money_label: Label = null
@@ -368,6 +605,7 @@ var _upgrade_rows: Dictionary[String, Dictionary] = {}
 var _cosmetic_rows: Dictionary[String, Dictionary] = {}
 var _cosmetic_cat_buttons: Dictionary[String, Button] = {}
 var _cosmetic_cat_containers: Dictionary[String, Control] = {}
+var _cosmetic_sec_labels: Dictionary[String, Label] = {}
 var _cosmetic_cat_built: Dictionary[String, bool] = {}
 var _cosmetic_scroll: ScrollContainer = null
 var _cosmetic_progress_label: Label = null
@@ -376,11 +614,13 @@ var _active_cosmetic_cat: String = "tent"
 var _iap_rows: Dictionary[String, Dictionary] = {}
 
 var settings_modal: Control = null
+var _lang_toggle: Button = null
 var _music_toggle: Button = null
 var _sfx_toggle: Button = null
 var _vib_toggle: Button = null
 var _motion_toggle: Button = null
 var _quality_opt: OptionButton = null
+var _loc_entries: Array[Dictionary] = []
 
 var pause_modal: Control = null
 var revive_modal: Control = null
@@ -504,6 +744,26 @@ func _make_inset_style(bg: Color = Palette.UI_CREAM_INSET, radius: int = 3, marg
 	sb.set_content_margin_all(margin)
 	_style_cache[key] = sb
 	return sb
+
+
+func _bind_loc(ctrl: Control, key: String) -> void:
+	if ctrl == null:
+		return
+	_loc_entries.append({"node": ctrl, "key": key})
+	if ctrl is Label:
+		(ctrl as Label).text = Loc.t(key)
+	elif ctrl is Button:
+		(ctrl as Button).text = Loc.t(key)
+
+
+func _on_lang_switch_pressed() -> void:
+	if AudioManager != null:
+		AudioManager.play_sfx("ui_click")
+	if GameManager != null:
+		GameManager.set_language("en" if not Loc.is_en() else "id")
+	else:
+		Loc.set_lang("en" if not Loc.is_en() else "id")
+		apply_language()
 
 
 func _style_label(
@@ -670,7 +930,7 @@ func _make_tier_badge(top_tag: String, main_val: String, bg_col: Color, border_c
 	_style_label(val, 22, Color("F8C668") if is_dark_stamp else Palette.UI_ESPRESSO, "display")
 	vb.add_child(val)
 
-	return {"box": box, "val_label": val}
+	return {"box": box, "val_label": val, "top_label": cap}
 
 
 func _make_swatch_badge(col_a: Color, col_b: Color, tag_text: String) -> Control:
@@ -712,6 +972,7 @@ func _make_swatch_badge(col_a: Color, col_b: Color, tag_text: String) -> Control
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(cap, 10, Palette.UI_MUTED_INK, "display")
 	vb.add_child(cap)
+	frame.set_meta("tag_label", cap)
 	return frame
 
 
@@ -946,7 +1207,7 @@ func _build_hud() -> void:
 	top_row.add_child(rep_vb)
 
 	var rep_cap := Label.new()
-	rep_cap.text = "Reputasi"
+	_bind_loc(rep_cap, "hud_reputation")
 	rep_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_label(rep_cap, 15, Palette.UI_ESPRESSO, "bold")
 	rep_cap.add_theme_color_override("font_outline_color", Color("FAF4E8"))
@@ -1038,7 +1299,7 @@ func _build_hud() -> void:
 	cash_wrap.add_child(cash_vb)
 
 	var cash_cap := Label.new()
-	cash_cap.text = "Kas Bengkel"
+	_bind_loc(cash_cap, "hud_cash")
 	cash_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_label(cash_cap, 14, Palette.UI_ESPRESSO, "bold")
 	cash_cap.add_theme_color_override("font_outline_color", Color("FAF4E8"))
@@ -1059,7 +1320,7 @@ func _build_hud() -> void:
 	sub_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub_row.add_child(sub_spacer)
 
-	turbo_btn = _make_button("Turbo 2x (Iklan)", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(178, 48), 16)
+	turbo_btn = _make_button(Loc.t("hud_turbo_ready"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(178, 48), 16)
 	turbo_btn.name = "TurboButton"
 	turbo_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	turbo_btn.pressed.connect(func() -> void:
@@ -1228,6 +1489,20 @@ func _build_menus() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stat_row.add_child(spacer)
 
+	# Tombol ringkas pemilih bahasa ID / EN di tengah hood menu utama agar mudah ditemukan pemain global
+	menu_lang_btn = _make_debug_btn("ID / EN", Palette.UI_AMBER, Palette.UI_ESPRESSO, 30.0, 12)
+	menu_lang_btn.name = "MenuLangButton"
+	menu_lang_btn.custom_minimum_size = Vector2(78.0, 30.0)
+	menu_lang_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	menu_lang_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	menu_lang_btn.pressed.connect(_on_lang_switch_pressed)
+	stat_row.add_child(menu_lang_btn)
+
+	var spacer_r := Control.new()
+	spacer_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stat_row.add_child(spacer_r)
+
 	var money_pill := PanelContainer.new()
 	money_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	money_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_EMERALD_DARK, 3, 3, Color("274D35")))
@@ -1270,7 +1545,7 @@ func _build_menus() -> void:
 	sum_vb.add_child(menu_status_label)
 
 	menu_sultan_badge = Label.new()
-	menu_sultan_badge.text = "Paket Bengkel Sultan & Bebas Iklan Aktif"
+	_bind_loc(menu_sultan_badge, "menu_sultan_badge")
 	menu_sultan_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(menu_sultan_badge, 12, Palette.UI_AMBER_DARK, "bold")
 	menu_sultan_badge.add_theme_color_override("font_outline_color", Color("FFFBF5"))
@@ -1284,8 +1559,9 @@ func _build_menus() -> void:
 	m_vbox.add_child(top_gap)
 
 	# 4 Item Menu Vertikal berlatar tapak ban (tire tread) karet dengan kontras teks tinggi + zona mati 14 px
-	menu_play_btn = _make_rolling_text_item("Mulai", Color("FFD25A"), Color("2A180B"), 33, 6, 54.0, Palette.UI_AMBER)
+	menu_play_btn = _make_rolling_text_item(Loc.t("menu_play"), Color("FFD25A"), Color("2A180B"), 33, 6, 54.0, Palette.UI_AMBER)
 	menu_play_btn.name = "MenuPlayButton"
+	_bind_loc(menu_play_btn, "menu_play")
 	menu_play_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		start_shift_requested.emit()
@@ -1293,8 +1569,9 @@ func _build_menus() -> void:
 	m_vbox.add_child(menu_play_btn)
 	m_vbox.add_child(_make_rolling_menu_gap(14.0))
 
-	menu_shop_btn = _make_rolling_text_item("Toko & Upgrade", Color("8BF0B5"), Color("142E20"), 26, 5, 48.0, Palette.UI_EMERALD)
+	menu_shop_btn = _make_rolling_text_item(Loc.t("menu_shop"), Color("8BF0B5"), Color("142E20"), 26, 5, 48.0, Palette.UI_EMERALD)
 	menu_shop_btn.name = "MenuShopButton"
+	_bind_loc(menu_shop_btn, "menu_shop")
 	menu_shop_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		open_shop(false)
@@ -1302,8 +1579,9 @@ func _build_menus() -> void:
 	m_vbox.add_child(menu_shop_btn)
 	m_vbox.add_child(_make_rolling_menu_gap(14.0))
 
-	menu_settings_btn = _make_rolling_text_item("Pengaturan", Palette.FLOUR_WHITE, Color("201814"), 24, 5, 48.0, Color("D8C5A8"))
+	menu_settings_btn = _make_rolling_text_item(Loc.t("menu_settings"), Palette.FLOUR_WHITE, Color("201814"), 24, 5, 48.0, Color("D8C5A8"))
 	menu_settings_btn.name = "MenuSettingsButton"
+	_bind_loc(menu_settings_btn, "menu_settings")
 	menu_settings_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		open_settings()
@@ -1311,8 +1589,9 @@ func _build_menus() -> void:
 	m_vbox.add_child(menu_settings_btn)
 	m_vbox.add_child(_make_rolling_menu_gap(14.0))
 
-	menu_credits_btn = _make_rolling_text_item("Credits", Color("F3DFC1"), Color("201814"), 23, 5, 46.0, Color("B59E82"))
+	menu_credits_btn = _make_rolling_text_item(Loc.t("menu_credits"), Color("F3DFC1"), Color("201814"), 23, 5, 46.0, Color("B59E82"))
 	menu_credits_btn.name = "MenuCreditsButton"
+	_bind_loc(menu_credits_btn, "menu_credits")
 	menu_credits_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		open_credits()
@@ -1459,7 +1738,7 @@ func _build_recap_modal() -> void:
 	earn_box.add_child(earn_vb)
 
 	var earn_cap := Label.new()
-	earn_cap.text = "Total Pendapatan Shift Hari Ini"
+	_bind_loc(earn_cap, "recap_earn_cap")
 	earn_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(earn_cap, 15, Color("3A5A45"), "medium")
 	earn_vb.add_child(earn_cap)
@@ -1473,11 +1752,13 @@ func _build_recap_modal() -> void:
 	sp_bot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(sp_bot)
 
-	recap_double_btn = _make_button("Klaim 2x Gaji (Tonton Iklan)", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	recap_double_btn = _make_button(Loc.t("recap_double_btn"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	_bind_loc(recap_double_btn, "recap_double_btn")
 	recap_double_btn.pressed.connect(_on_recap_double_pressed)
 	vb.add_child(recap_double_btn)
 
-	recap_continue_btn = _make_button("Lanjut ke Toko & Hari Berikutnya", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(0, 52), 18)
+	recap_continue_btn = _make_button(Loc.t("recap_continue_btn"), Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(0, 52), 18)
+	_bind_loc(recap_continue_btn, "recap_continue_btn")
 	recap_continue_btn.pressed.connect(_on_recap_continue_pressed)
 	vb.add_child(recap_continue_btn)
 
@@ -1500,7 +1781,7 @@ func _build_shop_modal() -> void:
 	hood_margin.add_child(hdr_hb)
 
 	var hdr_lbl := Label.new()
-	hdr_lbl.text = "Toko & Upgrade"
+	_bind_loc(hdr_lbl, "shop_title")
 	hdr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_style_hood_title(hdr_lbl, 25, Color("FFD25A"), HORIZONTAL_ALIGNMENT_LEFT)
@@ -1553,9 +1834,11 @@ func _build_shop_modal() -> void:
 		row_hb.add_theme_constant_override("separation", 10)
 		row_card.add_child(row_hb)
 
-		var badge_dict: Dictionary = _make_tier_badge("LEVEL", "1", Color("3B4952"), Color("263138"))
+		var badge_dict: Dictionary = _make_tier_badge(Loc.t("shop_badge_level"), "1", Color("3B4952"), Color("263138"))
 		row_hb.add_child(badge_dict["box"] as Control)
 		var badge_val_lbl: Label = badge_dict["val_label"] as Label
+		var badge_top_lbl: Label = badge_dict["top_label"] as Label
+		_bind_loc(badge_top_lbl, "shop_badge_level")
 
 		var info_vb := VBoxContainer.new()
 		info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1607,6 +1890,7 @@ func _build_shop_modal() -> void:
 
 		_upgrade_rows[upg_id] = {
 			"name": name_l,
+			"desc": desc_l,
 			"lvl_label": lvl_l,
 			"badge_val": badge_val_lbl,
 			"lvl_bar": lvl_bar,
@@ -1632,7 +1916,7 @@ func _build_shop_modal() -> void:
 	prog_vb.add_child(prog_hb)
 
 	var prog_title := Label.new()
-	prog_title.text = "Koleksi Dekorasi Bengkel"
+	_bind_loc(prog_title, "shop_collection_title")
 	prog_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_label(prog_title, 15, Color("2B363C"), "display")
 	prog_hb.add_child(prog_title)
@@ -1667,7 +1951,7 @@ func _build_shop_modal() -> void:
 
 	for cat: String in GameManager.COSMETIC_CATEGORY_ORDER:
 		var meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
-		var cat_btn := _make_button(str(meta["short"]), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 48), 16)
+		var cat_btn := _make_button(Loc.cosmetic_cat_meta(cat, "short", str(meta["short"])), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 48), 16)
 		cat_btn.name = "CosmeticCatBtn_" + cat
 		cat_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cat_btn.pressed.connect(_on_cosmetic_category_selected.bind(cat))
@@ -1716,8 +2000,9 @@ func _build_shop_modal() -> void:
 		row_hb.add_theme_constant_override("separation", 10)
 		row_card.add_child(row_hb)
 
-		var b_dict: Dictionary = _make_tier_badge("PAKET", "VIP" if prod_id == "sultan_pack" else "PRO", Color("3B4952"), Color("263138"))
+		var b_dict: Dictionary = _make_tier_badge(Loc.t("shop_badge_pack"), "VIP" if prod_id == "sultan_pack" else "PRO", Color("3B4952"), Color("263138"))
 		row_hb.add_child(b_dict["box"] as Control)
+		_bind_loc(b_dict["top_label"] as Label, "shop_badge_pack")
 
 		var info_vb := VBoxContainer.new()
 		info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1725,35 +2010,35 @@ func _build_shop_modal() -> void:
 		row_hb.add_child(info_vb)
 
 		var name_l := Label.new()
-		name_l.text = "%s (%s)" % [str(prod["name"]), str(prod["price_label"])]
+		name_l.text = "%s (%s)" % [Loc.iap_name(prod_id, str(prod["name"])), Loc.price_label(str(prod["price_label"]))]
 		_style_label(name_l, 17, Color("232E35"), "display")
 		info_vb.add_child(name_l)
 
 		var desc_l := Label.new()
-		desc_l.text = str(prod["desc"])
+		desc_l.text = Loc.iap_desc(prod_id, str(prod["desc"]))
 		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_style_label(desc_l, 14, Color("4D606B"), "medium")
 		info_vb.add_child(desc_l)
 
-		var iap_b := _make_button("Beli", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(124, 50), 16)
+		var iap_b := _make_button(Loc.t("buy"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(124, 50), 16)
 		iap_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		iap_b.pressed.connect(_on_buy_iap_pressed.bind(prod_id))
 		row_hb.add_child(iap_b)
 
-		_iap_rows[prod_id] = {"btn": iap_b}
+		_iap_rows[prod_id] = {"btn": iap_b, "name": name_l, "desc": desc_l}
 
 	var foot_hb := HBoxContainer.new()
 	foot_hb.add_theme_constant_override("separation", 8)
 	vb.add_child(foot_hb)
 
-	shop_close_btn = _make_button("Kembali", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(138, 50), 17)
+	shop_close_btn = _make_button(Loc.t("back"), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(138, 50), 17)
 	shop_close_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		close_top_modal()
 	)
 	foot_hb.add_child(shop_close_btn)
 
-	shop_next_day_btn = _make_button("Mulai Hari Berikutnya", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 50), 18)
+	shop_next_day_btn = _make_button(Loc.t("start_next_day"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 50), 18)
 	shop_next_day_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shop_next_day_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
@@ -1764,7 +2049,7 @@ func _build_shop_modal() -> void:
 	foot_hb.add_child(shop_next_day_btn)
 
 
-func _make_setting_toggle_row(parent_vb: VBoxContainer, title_text: String, sub_text: String, setting_key: String) -> Button:
+func _make_setting_toggle_row(parent_vb: VBoxContainer, title_key: String, sub_key: String, setting_key: String) -> Button:
 	var row_card := PanelContainer.new()
 	row_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("5C707B"), 3, 10, 2))
@@ -1782,20 +2067,21 @@ func _make_setting_toggle_row(parent_vb: VBoxContainer, title_text: String, sub_
 	hb.add_child(text_vb)
 
 	var lbl := Label.new()
-	lbl.text = title_text
+	_bind_loc(lbl, title_key)
 	_style_label(lbl, 17, Color("232E35"), "display")
 	text_vb.add_child(lbl)
 
 	var sub_l := Label.new()
-	sub_l.text = sub_text
+	_bind_loc(sub_l, sub_key)
 	_style_label(sub_l, 14, Color("4D606B"), "medium")
 	text_vb.add_child(sub_l)
 
-	var toggle_b := _make_button("Aktif", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(114, 48), 16)
+	var toggle_b := _make_button(Loc.t("on"), Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(114, 48), 16)
 	toggle_b.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		var cur: bool = false
 		match setting_key:
+			"music_enabled": cur = GameManager.is_music_enabled()
 			"sfx_enabled": cur = GameManager.is_sfx_enabled()
 			"vibration_enabled": cur = GameManager.is_vibration_enabled()
 			"reduced_motion": cur = GameManager.is_reduced_motion()
@@ -1808,7 +2094,7 @@ func _make_setting_toggle_row(parent_vb: VBoxContainer, title_text: String, sub_
 func _update_toggle_button_visual(btn: Button, is_on: bool) -> void:
 	if btn == null:
 		return
-	btn.text = "Aktif" if is_on else "Mati"
+	btn.text = Loc.t("on") if is_on else Loc.t("off")
 	_apply_button_palette(
 		btn,
 		Palette.UI_EMERALD if is_on else Palette.UI_SAND_BTN,
@@ -1820,17 +2106,50 @@ func _update_toggle_button_visual(btn: Button, is_on: bool) -> void:
 func _build_settings_modal() -> void:
 	var rd: Dictionary = _make_rolling_door_modal(
 		modal_layer, "SettingsModal",
-		0.055, 0.135, 0.945, 0.865,
-		"Pengaturan Bengkel", Color("FFD25A"), 25,
+		0.055, 0.095, 0.945, 0.905,
+		Loc.t("settings_title"), Color("FFD25A"), 25,
 		54.0, 26.0, 22, 64, 36, 8
 	)
 	settings_modal = rd["root"] as Control
+	_bind_loc(rd["title"] as Label, "settings_title")
 	var vb: VBoxContainer = rd["body"] as VBoxContainer
 
-	_music_toggle = _make_setting_toggle_row(vb, "Musik Latar (BGM)", "Musik bengkel yang ngebeat", "music_enabled")
-	_sfx_toggle = _make_setting_toggle_row(vb, "Efek Suara (SFX)", "Suara alat bengkel & antarmuka", "sfx_enabled")
-	_vib_toggle = _make_setting_toggle_row(vb, "Getaran Haptic", "Umpan balik getar saat menambal", "vibration_enabled")
-	_motion_toggle = _make_setting_toggle_row(vb, "Kurangi Efek Gerak", "Nonaktifkan guncangan kamera", "reduced_motion")
+	# Baris Pemilih Bahasa (ID <-> EN)
+	var lang_card := PanelContainer.new()
+	lang_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lang_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("5C707B"), 3, 10, 2))
+	vb.add_child(lang_card)
+
+	var lang_hb := HBoxContainer.new()
+	lang_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	lang_hb.add_theme_constant_override("separation", 10)
+	lang_card.add_child(lang_hb)
+
+	var lang_vb := VBoxContainer.new()
+	lang_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	lang_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lang_vb.add_theme_constant_override("separation", 0)
+	lang_hb.add_child(lang_vb)
+
+	var lang_lbl := Label.new()
+	_bind_loc(lang_lbl, "set_lang_title")
+	_style_label(lang_lbl, 17, Color("232E35"), "display")
+	lang_vb.add_child(lang_lbl)
+
+	var lang_sub := Label.new()
+	_bind_loc(lang_sub, "set_lang_sub")
+	_style_label(lang_sub, 14, Color("4D606B"), "medium")
+	lang_vb.add_child(lang_sub)
+
+	_lang_toggle = _make_button("Indonesia", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(138, 48), 16)
+	_lang_toggle.name = "SettingsLangButton"
+	_lang_toggle.pressed.connect(_on_lang_switch_pressed)
+	lang_hb.add_child(_lang_toggle)
+
+	_music_toggle = _make_setting_toggle_row(vb, "set_music_title", "set_music_sub", "music_enabled")
+	_sfx_toggle = _make_setting_toggle_row(vb, "set_sfx_title", "set_sfx_sub", "sfx_enabled")
+	_vib_toggle = _make_setting_toggle_row(vb, "set_vib_title", "set_vib_sub", "vibration_enabled")
+	_motion_toggle = _make_setting_toggle_row(vb, "set_motion_title", "set_motion_sub", "reduced_motion")
 
 	var q_card := PanelContainer.new()
 	q_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1849,12 +2168,12 @@ func _build_settings_modal() -> void:
 	q_row.add_child(q_vb)
 
 	var q_lbl := Label.new()
-	q_lbl.text = "Kualitas Grafis 3D"
+	_bind_loc(q_lbl, "set_quality_title")
 	_style_label(q_lbl, 17, Color("232E35"), "display")
 	q_vb.add_child(q_lbl)
 
 	var q_sub := Label.new()
-	q_sub.text = "Sesuaikan resolusi render diorama"
+	_bind_loc(q_sub, "set_quality_sub")
 	_style_label(q_sub, 14, Color("4D606B"), "medium")
 	q_vb.add_child(q_sub)
 
@@ -1871,17 +2190,18 @@ func _build_settings_modal() -> void:
 	_quality_opt.add_theme_stylebox_override("pressed", opt_pad)
 	_quality_opt.add_theme_stylebox_override("focus", opt_pad)
 	_quality_opt.add_theme_constant_override("arrow_margin", 10)
-	_quality_opt.add_item("Auto", 0)
-	_quality_opt.add_item("Low (Hemat)", 1)
-	_quality_opt.add_item("Medium", 2)
-	_quality_opt.add_item("High", 3)
+	_quality_opt.add_item(Loc.t("quality_auto"), 0)
+	_quality_opt.add_item(Loc.t("quality_low"), 1)
+	_quality_opt.add_item(Loc.t("quality_medium"), 2)
+	_quality_opt.add_item(Loc.t("quality_high"), 3)
 	_quality_opt.item_selected.connect(func(idx: int) -> void:
 		var presets: Array[String] = ["auto", "low", "medium", "high"]
 		GameManager.set_setting("quality_preset", presets[clampi(idx, 0, 3)])
 	)
 	q_row.add_child(_quality_opt)
 
-	var close_b := _make_button("Simpan & Tutup", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	var close_b := _make_button(Loc.t("settings_save_close"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	_bind_loc(close_b, "settings_save_close")
 	close_b.pressed.connect(close_top_modal)
 	vb.add_child(close_b)
 
@@ -1891,22 +2211,26 @@ func _build_modals() -> void:
 	var p_rd: Dictionary = _make_rolling_door_modal(
 		modal_layer, "PauseModal",
 		0.075, 0.335, 0.925, 0.665,
-		"Bengkel Dijeda", Color("FFD25A"), 25,
+		Loc.t("pause_title"), Color("FFD25A"), 25,
 		54.0, 26.0, 26, 56, 28, 14
 	)
 	pause_modal = p_rd["root"] as Control
+	_bind_loc(p_rd["title"] as Label, "pause_title")
 	var p_vb: VBoxContainer = p_rd["body"] as VBoxContainer
 	p_vb.alignment = BoxContainer.ALIGNMENT_CENTER
 
-	var res_b := _make_button("Lanjutkan Kerja", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 19)
+	var res_b := _make_button(Loc.t("pause_resume"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 19)
+	_bind_loc(res_b, "pause_resume")
 	res_b.pressed.connect(func() -> void: resume_requested.emit())
 	p_vb.add_child(res_b)
 
-	var set_b := _make_button("Pengaturan", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 50), 17)
+	var set_b := _make_button(Loc.t("menu_settings"), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 50), 17)
+	_bind_loc(set_b, "menu_settings")
 	set_b.pressed.connect(open_settings)
 	p_vb.add_child(set_b)
 
-	var menu_b := _make_button("Kembali ke Menu Utama", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 50), 17)
+	var menu_b := _make_button(Loc.t("pause_to_menu"), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 50), 17)
+	_bind_loc(menu_b, "pause_to_menu")
 	menu_b.pressed.connect(func() -> void:
 		close_all_modals()
 		return_to_menu_requested.emit()
@@ -1917,11 +2241,12 @@ func _build_modals() -> void:
 	var r_rd: Dictionary = _make_rolling_door_modal(
 		modal_layer, "ReviveModal",
 		0.065, 0.255, 0.935, 0.745,
-		"Reputasi Bengkel Habis", Color("FFA294"), 24,
+		Loc.t("revive_title"), Color("FFA294"), 24,
 		54.0, 26.0, 24, 66, 36, 12,
 		Palette.UI_CORAL
 	)
 	revive_modal = r_rd["root"] as Control
+	_bind_loc(r_rd["title"] as Label, "revive_title")
 	var r_vb: VBoxContainer = r_rd["body"] as VBoxContainer
 
 	var r_sp1 := Control.new()
@@ -1933,7 +2258,7 @@ func _build_modals() -> void:
 	r_vb.add_child(r_box)
 
 	var r_desc := Label.new()
-	r_desc.text = "Tonton iklan singkat untuk memulihkan 2 Hati Reputasi dan 100% kesabaran seluruh antrean."
+	_bind_loc(r_desc, "revive_desc")
 	r_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	r_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	r_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1944,14 +2269,16 @@ func _build_modals() -> void:
 	r_sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	r_vb.add_child(r_sp2)
 
-	var r_yes := _make_button("Selamatkan Reputasi (Iklan)", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	var r_yes := _make_button(Loc.t("revive_yes"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	_bind_loc(r_yes, "revive_yes")
 	r_yes.pressed.connect(func() -> void:
 		_pop_modal_entry("revive")
 		revive_accepted.emit()
 	)
 	r_vb.add_child(r_yes)
 
-	var r_no := _make_button("Tutup Bengkel Hari Ini", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 48), 17)
+	var r_no := _make_button(Loc.t("revive_no"), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 48), 17)
+	_bind_loc(r_no, "revive_no")
 	r_no.pressed.connect(func() -> void:
 		_pop_modal_entry("revive")
 		revive_declined.emit()
@@ -1962,11 +2289,12 @@ func _build_modals() -> void:
 	var o_rd: Dictionary = _make_rolling_door_modal(
 		modal_layer, "OvertimeModal",
 		0.065, 0.255, 0.935, 0.745,
-		"Waktu Shift Habis", Color("FFD25A"), 25,
+		Loc.t("overtime_title"), Color("FFD25A"), 25,
 		54.0, 26.0, 24, 66, 36, 12,
 		Palette.UI_AMBER
 	)
 	overtime_modal = o_rd["root"] as Control
+	_bind_loc(o_rd["title"] as Label, "overtime_title")
 	var o_vb: VBoxContainer = o_rd["body"] as VBoxContainer
 
 	var o_sp1 := Control.new()
@@ -1978,7 +2306,7 @@ func _build_modals() -> void:
 	o_vb.add_child(o_box)
 
 	var o_desc := Label.new()
-	o_desc.text = "Masih ada pelanggan menunggu di antrean. Tambah +20 Detik Waktu Lembur lewat iklan?"
+	_bind_loc(o_desc, "overtime_desc")
 	o_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	o_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	o_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1989,14 +2317,16 @@ func _build_modals() -> void:
 	o_sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	o_vb.add_child(o_sp2)
 
-	var o_yes := _make_button("Lembur +20 Detik (Iklan)", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	var o_yes := _make_button(Loc.t("overtime_yes"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	_bind_loc(o_yes, "overtime_yes")
 	o_yes.pressed.connect(func() -> void:
 		_pop_modal_entry("overtime")
 		overtime_accepted.emit()
 	)
 	o_vb.add_child(o_yes)
 
-	var o_no := _make_button("Selesaikan Hari Ini", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(0, 50), 17)
+	var o_no := _make_button(Loc.t("overtime_no"), Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(0, 50), 17)
+	_bind_loc(o_no, "overtime_no")
 	o_no.pressed.connect(func() -> void:
 		_pop_modal_entry("overtime")
 		overtime_declined.emit()
@@ -2007,10 +2337,11 @@ func _build_modals() -> void:
 	var c_rd: Dictionary = _make_rolling_door_modal(
 		modal_layer, "ConfirmExitDialog",
 		0.075, 0.305, 0.925, 0.695,
-		"Keluar dari Bengkel?", Palette.FLOUR_WHITE, 24,
+		Loc.t("exit_title"), Palette.FLOUR_WHITE, 24,
 		54.0, 26.0, 24, 66, 36, 12
 	)
 	confirm_exit_modal = c_rd["root"] as Control
+	_bind_loc(c_rd["title"] as Label, "exit_title")
 	var c_vb: VBoxContainer = c_rd["body"] as VBoxContainer
 
 	var c_sp1 := Control.new()
@@ -2022,7 +2353,7 @@ func _build_modals() -> void:
 	c_vb.add_child(c_box)
 
 	var c_desc := Label.new()
-	c_desc.text = "Seluruh progres dan kas bengkel akan disimpan otomatis sebelum keluar."
+	_bind_loc(c_desc, "exit_desc")
 	c_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	c_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	c_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2037,12 +2368,14 @@ func _build_modals() -> void:
 	c_hb.add_theme_constant_override("separation", 10)
 	c_vb.add_child(c_hb)
 
-	var c_no := _make_button("Batal", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 52), 18)
+	var c_no := _make_button(Loc.t("cancel"), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, Vector2(0, 52), 18)
+	_bind_loc(c_no, "cancel")
 	c_no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	c_no.pressed.connect(close_top_modal)
 	c_hb.add_child(c_no)
 
-	var c_yes := _make_button("Ya, Keluar", Palette.UI_CORAL, Palette.FLOUR_WHITE, Vector2(0, 52), 18)
+	var c_yes := _make_button(Loc.t("exit_yes"), Palette.UI_CORAL, Palette.FLOUR_WHITE, Vector2(0, 52), 18)
+	_bind_loc(c_yes, "exit_yes")
 	c_yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	c_yes.pressed.connect(_confirm_quit_app)
 	c_hb.add_child(c_yes)
@@ -2052,14 +2385,15 @@ func _build_credits_modal() -> void:
 	var cr_rd: Dictionary = _make_rolling_door_modal(
 		modal_layer, "CreditsModal",
 		0.065, 0.215, 0.935, 0.785,
-		"Credits", Color("FFD25A"), 27,
+		Loc.t("credits_title"), Color("FFD25A"), 27,
 		54.0, 26.0, 24, 62, 36, 8
 	)
 	credits_modal = cr_rd["root"] as Control
+	_bind_loc(cr_rd["title"] as Label, "credits_title")
 	var vb: VBoxContainer = cr_rd["body"] as VBoxContainer
 
 	var sub := Label.new()
-	sub.text = "Tukang Tambal Ban Kilat"
+	_bind_loc(sub, "credits_sub")
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_slat_label(sub, 17, Color("A83A2D"), Color("F8FBFC"), 4, "display")
 	vb.add_child(sub)
@@ -2067,10 +2401,10 @@ func _build_credits_modal() -> void:
 	vb.add_child(_make_divider())
 
 	var info_entries: Array[Array] = [
-		["Konsep & Permainan", "Simulasi Bengkel Tambal Ban Pinggir Jalan Indonesia"],
-		["Engine", "Godot Engine 4.7"],
-		["Tipografi (Gratis Komersial)", "Chewy (Apache 2.0) & Balsamiq Sans (SIL OFL 1.1)"],
-		["Visual 3D & Audio", "Diorama 3D Prosedural & Musik Bengkel 128 BPM"],
+		["credits_k1", "credits_v1"],
+		["credits_k2", "credits_v2"],
+		["credits_k3", "credits_v3"],
+		["credits_k4", "credits_v4"],
 	]
 	var sp_top := Control.new()
 	sp_top.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2086,13 +2420,13 @@ func _build_credits_modal() -> void:
 		box.add_child(evb)
 
 		var k_lbl := Label.new()
-		k_lbl.text = str(entry[0])
+		_bind_loc(k_lbl, str(entry[0]))
 		k_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_style_label(k_lbl, 13, Color("4D606B"), "bold")
 		evb.add_child(k_lbl)
 
 		var v_lbl := Label.new()
-		v_lbl.text = str(entry[1])
+		_bind_loc(v_lbl, str(entry[1]))
 		v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_style_label(v_lbl, 15, Color("232E35"), "medium")
@@ -2102,7 +2436,8 @@ func _build_credits_modal() -> void:
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(sp)
 
-	credits_close_btn = _make_button("Tutup", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 48), 18)
+	credits_close_btn = _make_button(Loc.t("close"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 48), 18)
+	_bind_loc(credits_close_btn, "close")
 	credits_close_btn.pressed.connect(func() -> void:
 		if AudioManager != null: AudioManager.play_sfx("ui_click")
 		close_top_modal()
@@ -2132,7 +2467,7 @@ func _build_system_overlays() -> void:
 	loading_overlay.add_child(load_door)
 
 	loading_label = Label.new()
-	loading_label.text = "Menyiapkan Bengkel..."
+	_bind_loc(loading_label, "loading")
 	loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	loading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_style_slat_label(loading_label, 26, Color("24323A"), Color("F6FAFC"), 5, "display")
@@ -2142,14 +2477,15 @@ func _build_system_overlays() -> void:
 	var ad_rd: Dictionary = _make_rolling_door_modal(
 		system_layer, "AdOverlay",
 		0.10, 0.385, 0.90, 0.615,
-		"Iklan Bengkel", Color("FFD25A"), 20,
+		Loc.t("ad_title"), Color("FFD25A"), 20,
 		40.0, 20.0, 22, 48, 28, 6
 	)
 	ad_overlay = ad_rd["root"] as Control
+	_bind_loc(ad_rd["title"] as Label, "ad_title")
 	var ad_vb: VBoxContainer = ad_rd["body"] as VBoxContainer
 
 	ad_overlay_label = Label.new()
-	ad_overlay_label.text = "Memuat Iklan..."
+	_bind_loc(ad_overlay_label, "ad_loading")
 	ad_overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ad_overlay_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ad_overlay_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2160,11 +2496,12 @@ func _build_system_overlays() -> void:
 	var e_rd: Dictionary = _make_rolling_door_modal(
 		system_layer, "ErrorScreen",
 		0.065, 0.26, 0.935, 0.74,
-		"Kendala Data Simpanan", Color("FFA294"), 23,
+		Loc.t("error_title"), Color("FFA294"), 23,
 		54.0, 26.0, 24, 66, 36, 12,
 		Palette.UI_CORAL
 	)
 	error_screen = e_rd["root"] as Control
+	_bind_loc(e_rd["title"] as Label, "error_title")
 	var e_vb: VBoxContainer = e_rd["body"] as VBoxContainer
 
 	var e_sp1 := Control.new()
@@ -2186,7 +2523,8 @@ func _build_system_overlays() -> void:
 	e_sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	e_vb.add_child(e_sp2)
 
-	var e_retry := _make_button("Coba Muat Ulang", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 52), 18)
+	var e_retry := _make_button(Loc.t("error_retry"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 52), 18)
+	_bind_loc(e_retry, "error_retry")
 	e_retry.pressed.connect(func() -> void:
 		if SaveManager.retry_load():
 			error_screen.visible = false
@@ -2194,7 +2532,8 @@ func _build_system_overlays() -> void:
 	)
 	e_vb.add_child(e_retry)
 
-	var e_new := _make_button("Mulai Bengkel Baru", Palette.UI_CORAL, Palette.FLOUR_WHITE, Vector2(0, 52), 18)
+	var e_new := _make_button(Loc.t("error_new"), Palette.UI_CORAL, Palette.FLOUR_WHITE, Vector2(0, 52), 18)
+	_bind_loc(e_new, "error_new")
 	e_new.pressed.connect(func() -> void:
 		SaveManager.reset_to_new_game()
 		error_screen.visible = false
@@ -2276,7 +2615,8 @@ func _build_debug_panel() -> void:
 	)
 	hdr.add_child(_debug_inf_btn)
 
-	var norm_btn := _make_debug_btn("Normal", Palette.UI_CORAL, Palette.FLOUR_WHITE, 30.0, 13)
+	var norm_btn := _make_debug_btn(Loc.t("dbg_normal"), Palette.UI_CORAL, Palette.FLOUR_WHITE, 30.0, 13)
+	_bind_loc(norm_btn, "dbg_normal")
 	norm_btn.custom_minimum_size = Vector2(78.0, 30.0)
 	norm_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	norm_btn.pressed.connect(func() -> void:
@@ -2286,7 +2626,8 @@ func _build_debug_panel() -> void:
 	)
 	hdr.add_child(norm_btn)
 
-	var close_btn := _make_debug_btn("Tutup", Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, 30.0, 13)
+	var close_btn := _make_debug_btn(Loc.t("close"), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, 30.0, 13)
+	_bind_loc(close_btn, "close")
 	close_btn.custom_minimum_size = Vector2(70.0, 30.0)
 	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	close_btn.pressed.connect(func() -> void: debug_panel.visible = false)
@@ -2317,34 +2658,36 @@ func _build_debug_panel() -> void:
 
 	# Quick stage jump for current regular vehicle
 	var st_lbl := Label.new()
-	st_lbl.text = "Lompat Tahap Reguler (kendaraan terakhir):"
+	_bind_loc(st_lbl, "dbg_stage_hdr")
 	_style_slat_label(st_lbl, 13, Color("26343D"), Color("F6FAFC"), 3, "bold")
 	list_vb.add_child(st_lbl)
 
 	var st_hb := HBoxContainer.new()
 	st_hb.add_theme_constant_override("separation", 6)
 	list_vb.add_child(st_hb)
-	for pair: Array in [[1, "1. Baut"], [2, "2. Tambal"], [3, "3. Pompa"]]:
+	for pair: Array in [[1, "dbg_st1"], [2, "dbg_st2"], [3, "dbg_st3"]]:
 		var s_idx: int = int(pair[0])
-		var sb_btn := _make_debug_btn(str(pair[1]), Palette.UI_AMBER, Palette.UI_ESPRESSO, 33.0, 14)
+		var s_key: String = str(pair[1])
+		var sb_btn := _make_debug_btn(Loc.t(s_key), Palette.UI_AMBER, Palette.UI_ESPRESSO, 33.0, 14)
+		_bind_loc(sb_btn, s_key)
 		sb_btn.pressed.connect(func() -> void:
-			_debug_set_status("Reguler %s → Tahap %d" % [_last_debug_vehicle_id, s_idx])
+			_debug_set_status("%s → %d" % [_last_debug_vehicle_id, s_idx])
 			debug_spawn_requested.emit(_last_debug_vehicle_id, s_idx)
 		)
 		st_hb.add_child(sb_btn)
 
 	# Special absurd vehicles (2 minigames each!)
 	var sp_lbl := Label.new()
-	sp_lbl.text = "Kendaraan Spesial (2 minigame / kendaraan):"
+	_bind_loc(sp_lbl, "dbg_spec_hdr")
 	_style_slat_label(sp_lbl, 13, Color("8C560B"), Color("FFFDF6"), 3, "bold")
 	list_vb.add_child(sp_lbl)
 
 	var specials: Array[Array] = [
-		["V08", "V08 Kereta", "1/2 Paku", "2/2 Uap"],
-		["V09", "V09 Heli", "1/2 Baut", "2/2 Ekor"],
-		["V10", "V10 Drone", "1/2 Lakban", "2/2 COD"],
-		["V11", "V11 Pesawat", "1/2 Engkol", "2/2 Gas"],
-		["V12", "V12 Kapal", "1/2 Sumbat", "2/2 Kuras"],
+		["V08", "dbg_v08", "dbg_v08_1", "dbg_v08_2"],
+		["V09", "dbg_v09", "dbg_v09_1", "dbg_v09_2"],
+		["V10", "dbg_v10", "dbg_v10_1", "dbg_v10_2"],
+		["V11", "dbg_v11", "dbg_v11_1", "dbg_v11_2"],
+		["V12", "dbg_v12", "dbg_v12_1", "dbg_v12_2"],
 	]
 	for sp: Array in specials:
 		var vid: String = str(sp[0])
@@ -2353,28 +2696,32 @@ func _build_debug_panel() -> void:
 		list_vb.add_child(row)
 
 		var nm := Label.new()
-		nm.text = str(sp[1])
+		_bind_loc(nm, str(sp[1]))
 		nm.custom_minimum_size = Vector2(118.0, 0.0)
 		_style_slat_label(nm, 14, Color("202B33"), Color("F6FAFC"), 3, "bold")
 		row.add_child(nm)
 
-		var b1 := _make_debug_btn(str(sp[2]), Palette.UI_EMERALD, Palette.FLOUR_WHITE, 33.0, 14)
+		var b1_key: String = str(sp[2])
+		var b1 := _make_debug_btn(Loc.t(b1_key), Palette.UI_EMERALD, Palette.FLOUR_WHITE, 33.0, 14)
+		_bind_loc(b1, b1_key)
 		b1.pressed.connect(func() -> void:
-			_debug_set_status("%s → %s" % [vid, str(sp[2])])
+			_debug_set_status("%s → %s" % [vid, Loc.t(b1_key)])
 			debug_spawn_requested.emit(vid, 1)
 		)
 		row.add_child(b1)
 
-		var b2 := _make_debug_btn(str(sp[3]), Palette.TENT_BLUE, Palette.FLOUR_WHITE, 33.0, 14)
+		var b2_key: String = str(sp[3])
+		var b2 := _make_debug_btn(Loc.t(b2_key), Palette.TENT_BLUE, Palette.FLOUR_WHITE, 33.0, 14)
+		_bind_loc(b2, b2_key)
 		b2.pressed.connect(func() -> void:
-			_debug_set_status("%s → %s" % [vid, str(sp[3])])
+			_debug_set_status("%s → %s" % [vid, Loc.t(b2_key)])
 			debug_spawn_requested.emit(vid, 2)
 		)
 		row.add_child(b2)
 
 	# Regular vehicles
 	var reg_lbl := Label.new()
-	reg_lbl.text = "Kendaraan Reguler:"
+	_bind_loc(reg_lbl, "dbg_reg_hdr")
 	_style_slat_label(reg_lbl, 13, Color("26343D"), Color("F6FAFC"), 3, "bold")
 	list_vb.add_child(reg_lbl)
 
@@ -2385,26 +2732,28 @@ func _build_debug_panel() -> void:
 	list_vb.add_child(reg_grid)
 
 	var regulars: Array[Array] = [
-		["V01", "V01 Sepeda (Tambal)"],
-		["V02", "V02 Matic (2 Baut)"],
-		["V03", "V03 Bebek (3 Baut)"],
-		["V04", "V04 Sedan (4 Baut)"],
-		["V05", "V05 Angkot (5 Baut)"],
-		["V06", "V06 Truk (6 Baut)"],
-		["V07", "V07 VIP (4 Baut)"],
+		["V01", "dbg_v01"],
+		["V02", "dbg_v02"],
+		["V03", "dbg_v03"],
+		["V04", "dbg_v04"],
+		["V05", "dbg_v05"],
+		["V06", "dbg_v06"],
+		["V07", "dbg_v07"],
 	]
 	for rg: Array in regulars:
 		var vid: String = str(rg[0])
-		var rb := _make_debug_btn(str(rg[1]), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, 33.0, 14)
+		var rg_key: String = str(rg[1])
+		var rb := _make_debug_btn(Loc.t(rg_key), Palette.UI_SAND_BTN, Palette.UI_ESPRESSO, 33.0, 14)
+		_bind_loc(rb, rg_key)
 		rb.pressed.connect(func() -> void:
 			_last_debug_vehicle_id = vid
-			_debug_set_status("Spawn %s" % str(rg[1]))
+			_debug_set_status("Spawn %s" % Loc.t(rg_key))
 			debug_spawn_requested.emit(vid, 0)
 		)
 		reg_grid.add_child(rb)
 
 	_debug_status_lbl = Label.new()
-	_debug_status_lbl.text = "Tekan F1 lagi untuk sembunyikan panel saat bermain."
+	_bind_loc(_debug_status_lbl, "dbg_hint")
 	_debug_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_slat_label(_debug_status_lbl, 12, Color("2B3A43"), Color("F6FAFC"), 3, "bold")
 	root_vb.add_child(_debug_status_lbl)
@@ -2425,7 +2774,7 @@ func toggle_debug_panel() -> void:
 func set_debug_infinite_time(enabled: bool) -> void:
 	_debug_infinite_active = enabled
 	if _debug_inf_btn != null:
-		_debug_inf_btn.text = "∞ Waktu: ON" if enabled else "∞ Waktu: OFF"
+		_debug_inf_btn.text = Loc.t("dbg_inf_on") if enabled else Loc.t("dbg_inf_off")
 		_apply_button_palette(
 			_debug_inf_btn,
 			Palette.UI_EMERALD if enabled else Palette.UI_SAND_BTN,
@@ -2461,6 +2810,7 @@ func _connect_signals() -> void:
 			_refresh_menu_status()
 		)
 		GameManager.settings_changed.connect(_refresh_settings_ui)
+		GameManager.language_changed.connect(func(_c: String) -> void: apply_language())
 		GameManager.quality_settings_applied.connect(_on_quality_settings_applied)
 
 	if SaveManager != null:
@@ -2485,11 +2835,62 @@ func _sync_initial_state() -> void:
 		return
 	_on_money_changed(GameManager.get_money())
 	_on_reputation_changed(GameManager.current_reputation)
-	menu_day_label.text = "Hari %d" % GameManager.get_current_day()
+	_on_day_started(GameManager.get_current_day())
 	_refresh_menu_status()
 	_shop_dirty = true
 	_refresh_settings_ui()
+	apply_language()
 	_sync_workbench_viewport_state()
+
+
+func apply_language() -> void:
+	for entry: Dictionary in _loc_entries:
+		var ctrl: Control = entry["node"] as Control
+		var key: String = str(entry["key"])
+		if ctrl == null:
+			continue
+		if ctrl is Label:
+			(ctrl as Label).text = Loc.t(key)
+		elif ctrl is Button:
+			(ctrl as Button).text = Loc.t(key)
+	if menu_lang_btn != null:
+		menu_lang_btn.text = "EN / ID" if Loc.is_en() else "ID / EN"
+	if _lang_toggle != null:
+		_lang_toggle.text = Loc.t("lang_btn_id")
+	if _quality_opt != null and _quality_opt.item_count >= 4:
+		_quality_opt.set_item_text(0, Loc.t("quality_auto"))
+		_quality_opt.set_item_text(1, Loc.t("quality_low"))
+		_quality_opt.set_item_text(2, Loc.t("quality_medium"))
+		_quality_opt.set_item_text(3, Loc.t("quality_high"))
+	if shop_tabs != null and shop_tabs.get_tab_count() >= 3:
+		shop_tabs.set_tab_title(0, Loc.t("shop_tab_tools"))
+		shop_tabs.set_tab_title(1, Loc.t("shop_tab_decor"))
+		shop_tabs.set_tab_title(2, Loc.t("shop_tab_iap"))
+	if GameManager != null:
+		_on_day_started(GameManager.get_current_day())
+		_on_money_changed(GameManager.get_money())
+		for cat: String in _cosmetic_cat_buttons.keys():
+			var meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
+			(_cosmetic_cat_buttons[cat] as Button).text = Loc.cosmetic_cat_meta(cat, "short", str(meta["short"]))
+		for cat: String in _cosmetic_sec_labels.keys():
+			var meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
+			(_cosmetic_sec_labels[cat] as Label).text = Loc.cosmetic_cat_meta(cat, "title", str(meta["title"]))
+	if shop_close_btn != null:
+		shop_close_btn.text = Loc.t("main_menu") if _shop_is_post_day else Loc.t("back")
+	if shop_next_day_btn != null and GameManager != null:
+		shop_next_day_btn.text = Loc.tf("start_day_fmt", [GameManager.get_current_day()]) if _shop_is_post_day else Loc.t("start_next_day")
+	if recap_modal != null and recap_modal.visible:
+		_refresh_recap_text()
+	_refresh_menu_status()
+	_refresh_settings_ui()
+	_shop_dirty = true
+	_refresh_shop_ui()
+	set_debug_infinite_time(_debug_infinite_active)
+	if turbo_btn != null:
+		var prev_cd: int = maxi(0, _last_turbo_cd)
+		var prev_ready: bool = _last_turbo_ready
+		_last_turbo_cd = -1
+		update_turbo_button(float(prev_cd), (not prev_ready and prev_cd <= 0))
 
 
 func _on_quality_settings_applied(scale_3d: float, _msaa_mode: Viewport.MSAA) -> void:
@@ -2553,9 +2954,10 @@ func _ensure_cosmetic_cat_built(cat: String) -> void:
 	cat_box.add_child(sec_pad)
 
 	var sec_lbl := Label.new()
-	sec_lbl.text = str(meta["title"])
+	sec_lbl.text = Loc.cosmetic_cat_meta(cat, "title", str(meta["title"]))
 	_style_slat_label(sec_lbl, 17, Color("24323A"), Color("F6FAFC"), 4, "display")
 	cat_box.add_child(sec_lbl)
+	_cosmetic_sec_labels[cat] = sec_lbl
 
 	var entries: Array = GameManager.COSMETICS_CONFIG[cat] as Array
 	for entry_v: Variant in entries:
@@ -2571,7 +2973,7 @@ func _ensure_cosmetic_cat_built(cat: String) -> void:
 
 		var swatch_a := Color(str(entry.get("swatch_a", "C99A62")))
 		var swatch_b := Color(str(entry.get("swatch_b", "8C4A1E")))
-		var swatch_badge := _make_swatch_badge(swatch_a, swatch_b, str(meta["badge"]))
+		var swatch_badge := _make_swatch_badge(swatch_a, swatch_b, Loc.cosmetic_cat_meta(cat, "badge", str(meta["badge"])))
 		row_hb.add_child(swatch_badge)
 
 		var info_vb := VBoxContainer.new()
@@ -2581,29 +2983,30 @@ func _ensure_cosmetic_cat_built(cat: String) -> void:
 		row_hb.add_child(info_vb)
 
 		var name_l := Label.new()
-		name_l.text = str(entry["name"])
+		name_l.text = Loc.cosmetic_name(item_id, str(entry["name"]))
 		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_style_label(name_l, 16, Color("232E35"), "display")
 		info_vb.add_child(name_l)
 
 		var bonus_tag: String = str(entry.get("bonus_tag", ""))
+		var perk_lbl: Label = null
 		if not bonus_tag.is_empty():
 			var perk_pill := PanelContainer.new()
 			perk_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			perk_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_SAGE_TINT, 2, 3, Color("8EB89B")))
 			info_vb.add_child(perk_pill)
-			var perk_lbl := Label.new()
-			perk_lbl.text = "  Bonus: %s  " % bonus_tag
+			perk_lbl = Label.new()
+			perk_lbl.text = Loc.tf("shop_bonus_fmt", [Loc.cosmetic_bonus(item_id, bonus_tag)])
 			_style_label(perk_lbl, 13, Palette.UI_EMERALD_DARK, "display")
 			perk_pill.add_child(perk_lbl)
 
 		var desc_l := Label.new()
-		desc_l.text = str(entry["desc"])
+		desc_l.text = Loc.cosmetic_desc(item_id, str(entry["desc"]))
 		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_style_label(desc_l, 14, Color("4D606B"), "medium")
 		info_vb.add_child(desc_l)
 
-		var act_b := _make_button("Pasang", Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(124, 48), 15)
+		var act_b := _make_button(Loc.t("equip"), Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(124, 48), 15)
 		act_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		act_b.pressed.connect(_on_cosmetic_pressed.bind(cat, item_id))
 		row_hb.add_child(act_b)
@@ -2611,6 +3014,11 @@ func _ensure_cosmetic_cat_built(cat: String) -> void:
 		_cosmetic_rows[item_id] = {
 			"cat": cat,
 			"btn": act_b,
+			"name": name_l,
+			"desc": desc_l,
+			"perk": perk_lbl,
+			"bonus_raw": bonus_tag,
+			"swatch_tag": swatch_badge.get_meta("tag_label", null),
 			"price": int(entry["price"]),
 			"palette": "emerald",
 		}
@@ -2621,10 +3029,10 @@ func _refresh_menu_status() -> void:
 		return
 	var tent_id: String = GameManager.get_equipped_cosmetic("tent")
 	var tent_entry: Dictionary = GameManager.get_cosmetic_entry("tent", tent_id)
-	var tent_name: String = str(tent_entry.get("name", "Terpal Biru"))
+	var tent_name: String = Loc.cosmetic_name(tent_id, str(tent_entry.get("name", "Terpal Biru")))
 	var owned_cnt: int = GameManager.get_unlocked_cosmetic_count()
 	var total_cnt: int = GameManager.get_total_cosmetic_count()
-	menu_status_label.text = "Atap: %s  •  Koleksi: %d/%d" % [tent_name, owned_cnt, total_cnt]
+	menu_status_label.text = Loc.tf("menu_status_fmt", [tent_name, owned_cnt, total_cnt])
 	menu_sultan_badge.visible = GameManager.is_ads_removed()
 
 
@@ -2700,7 +3108,7 @@ func show_main_menu() -> void:
 	hide_all_patience_bars()
 	_sync_workbench_viewport_state()
 	if GameManager != null:
-		menu_day_label.text = "  Hari %d  " % GameManager.get_current_day()
+		_on_day_started(GameManager.get_current_day())
 		menu_money_label.text = "  " + GameManager.format_rp(GameManager.get_money()) + "  "
 		_refresh_menu_status()
 	if menu_play_btn != null and menu_play_btn.is_inside_tree():
@@ -2733,10 +3141,14 @@ func open_shop(is_post_day: bool) -> void:
 	_push_modal("shop", shop_modal)
 	_refresh_shop_ui()
 	if shop_close_btn != null:
-		shop_close_btn.text = "Menu Utama" if is_post_day else "Kembali"
+		shop_close_btn.text = Loc.t("main_menu") if is_post_day else Loc.t("back")
 	shop_next_day_btn.visible = is_post_day
 	if is_post_day and GameManager != null:
-		shop_next_day_btn.text = "Mulai Hari %d" % GameManager.get_current_day()
+		shop_next_day_btn.text = Loc.tf("start_day_fmt", [GameManager.get_current_day()])
+	if shop_tabs != null and shop_tabs.get_tab_count() >= 3:
+		shop_tabs.set_tab_title(0, Loc.t("shop_tab_tools"))
+		shop_tabs.set_tab_title(1, Loc.t("shop_tab_decor"))
+		shop_tabs.set_tab_title(2, Loc.t("shop_tab_iap"))
 	shop_visibility_changed.emit(true)
 
 
@@ -2764,15 +3176,35 @@ func open_overtime_prompt() -> void:
 
 
 func open_daily_recap(day_num: int, earned: int, served: int, is_bankrupt: bool) -> void:
-	recap_title_label.text = "Bengkel Tutup  —  Hari %d" % day_num if is_bankrupt else "Laporan Hari %d" % day_num
-	recap_served_label.text = "Kendaraan Selesai Diperbaiki: %d Unit" % served
-	recap_earned_label.text = GameManager.format_rp(earned)
+	_recap_day_num = day_num
+	_recap_earned = earned
+	_recap_served = served
+	_recap_bankrupt = is_bankrupt
+	_recap_doubled = false
+	_refresh_recap_text()
 	recap_double_btn.disabled = (earned <= 0)
 	recap_double_btn.visible = true
 	recap_continue_btn.disabled = false
 	sync_tread_button_state(recap_double_btn)
 	sync_tread_button_state(recap_continue_btn)
 	_push_modal("recap", recap_modal)
+
+
+func mark_recap_doubled() -> void:
+	_recap_doubled = true
+	if GameManager != null:
+		_recap_earned = GameManager.shift_earned_money
+	_refresh_recap_text()
+
+
+func _refresh_recap_text() -> void:
+	if recap_title_label != null:
+		recap_title_label.text = Loc.tf("recap_title_bankrupt_fmt" if _recap_bankrupt else "recap_title_fmt", [_recap_day_num])
+	if recap_served_label != null:
+		recap_served_label.text = Loc.tf("recap_served_fmt", [_recap_served])
+	if recap_earned_label != null and GameManager != null:
+		var money_str: String = GameManager.format_rp(_recap_earned)
+		recap_earned_label.text = Loc.tf("recap_double_bonus_fmt", [money_str]) if _recap_doubled else money_str
 
 
 func open_confirm_exit() -> void:
@@ -2918,13 +3350,13 @@ func update_turbo_button(cooldown_left: float, is_busy: bool) -> void:
 	_last_turbo_ready = ready_now
 	if ready_now:
 		turbo_btn.disabled = false
-		turbo_btn.text = "Turbo 2x (Iklan)"
+		turbo_btn.text = Loc.t("hud_turbo_ready")
 	elif cd_int > 0:
 		turbo_btn.disabled = true
-		turbo_btn.text = "Turbo (%ds)" % cd_int
+		turbo_btn.text = Loc.tf("hud_turbo_cd_fmt", [cd_int])
 	else:
 		turbo_btn.disabled = true
-		turbo_btn.text = "Turbo Aktif..."
+		turbo_btn.text = Loc.t("hud_turbo_busy")
 	sync_tread_button_state(turbo_btn)
 
 
@@ -3013,8 +3445,8 @@ func _on_reputation_changed(new_rep: int) -> void:
 
 
 func _on_day_started(day_num: int) -> void:
-	day_hud_label.text = "Hari %d" % day_num
-	menu_day_label.text = "  Hari %d  " % day_num
+	day_hud_label.text = Loc.tf("day_fmt", [day_num])
+	menu_day_label.text = "  " + Loc.tf("day_fmt", [day_num]) + "  "
 
 
 func _refresh_shop_ui() -> void:
@@ -3037,13 +3469,17 @@ func _refresh_shop_ui() -> void:
 		var lvl: int = GameManager.get_upgrade_level(upg_id)
 		var cost: int = GameManager.get_upgrade_cost(upg_id)
 		var name_l: Label = row["name"] as Label
+		var desc_l: Label = row["desc"] as Label
 		var lvl_l: Label = row["lvl_label"] as Label
 		var badge_val: Label = row["badge_val"] as Label
 		var lvl_bar: ProgressBar = row["lvl_bar"] as ProgressBar
 		var btn: Button = row["btn"] as Button
-		var nm: String = str(cfg["name"])
+		var nm: String = Loc.upgrade_name(upg_id, str(cfg["name"]))
 		if name_l.text != nm:
 			name_l.text = nm
+		var ds: String = Loc.upgrade_desc(upg_id, str(cfg["desc"]))
+		if desc_l.text != ds:
+			desc_l.text = ds
 		var lv_str: String = "Lv. %d / %d" % [lvl, GameManager.MAX_UPGRADE_LEVEL]
 		if lvl_l.text != lv_str:
 			lvl_l.text = lv_str
@@ -3052,7 +3488,7 @@ func _refresh_shop_ui() -> void:
 			badge_val.text = bv_str
 		if lvl_bar.value != float(lvl):
 			lvl_bar.value = float(lvl)
-		var want_txt: String = "Maksimal" if lvl >= GameManager.MAX_UPGRADE_LEVEL else GameManager.format_rp(cost)
+		var want_txt: String = Loc.t("maxed") if lvl >= GameManager.MAX_UPGRADE_LEVEL else GameManager.format_rp(cost)
 		var want_dis: bool = (lvl >= GameManager.MAX_UPGRADE_LEVEL) or (cur_money < cost)
 		if btn.text != want_txt:
 			btn.text = want_txt
@@ -3063,7 +3499,7 @@ func _refresh_shop_ui() -> void:
 	if _cosmetic_progress_label != null and _cosmetic_progress_bar != null:
 		var owned_c: int = GameManager.get_unlocked_cosmetic_count()
 		var total_c: int = GameManager.get_total_cosmetic_count()
-		var prog_str: String = "%d / %d Terbuka" % [owned_c, total_c]
+		var prog_str: String = Loc.tf("shop_collection_fmt", [owned_c, total_c])
 		if _cosmetic_progress_label.text != prog_str:
 			_cosmetic_progress_label.text = prog_str
 		_cosmetic_progress_bar.max_value = float(total_c)
@@ -3074,17 +3510,32 @@ func _refresh_shop_ui() -> void:
 		var row: Dictionary = _cosmetic_rows[item_id] as Dictionary
 		var cat: String = str(row["cat"])
 		var btn: Button = row["btn"] as Button
+		var c_entry: Dictionary = GameManager.get_cosmetic_entry(cat, item_id)
+		var c_meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
+		var c_name_l: Label = row.get("name", null) as Label
+		var c_desc_l: Label = row.get("desc", null) as Label
+		var c_perk_l: Label = row.get("perk", null) as Label
+		var c_tag_l: Label = row.get("swatch_tag", null) as Label
+		if c_name_l != null:
+			c_name_l.text = Loc.cosmetic_name(item_id, str(c_entry.get("name", item_id)))
+		if c_desc_l != null:
+			c_desc_l.text = Loc.cosmetic_desc(item_id, str(c_entry.get("desc", "")))
+		if c_perk_l != null:
+			var raw_bonus: String = str(row.get("bonus_raw", ""))
+			c_perk_l.text = Loc.tf("shop_bonus_fmt", [Loc.cosmetic_bonus(item_id, raw_bonus)])
+		if c_tag_l != null:
+			c_tag_l.text = Loc.cosmetic_cat_meta(cat, "badge", str(c_meta["badge"]))
 		var unlocked: bool = GameManager.is_cosmetic_unlocked(item_id)
 		var equipped: bool = GameManager.get_equipped_cosmetic(cat) == item_id
 		var want_txt: String
 		var want_dis: bool
 		var want_pal: String
 		if equipped:
-			want_txt = "Terpasang"
+			want_txt = Loc.t("equipped")
 			want_dis = true
 			want_pal = "emerald"
 		elif unlocked:
-			want_txt = "Pasang"
+			want_txt = Loc.t("equip")
 			want_dis = false
 			want_pal = "emerald"
 		else:
@@ -3110,7 +3561,13 @@ func _refresh_shop_ui() -> void:
 		var btn: Button = row["btn"] as Button
 		var owned: bool = (prod_id == "remove_ads" and GameManager.is_ads_removed()) or (prod_id == "sultan_pack" and GameManager.has_sultan_pack())
 		var prod: Dictionary = GameManager.IAP_PRODUCTS[prod_id] as Dictionary
-		var want_txt: String = "Aktif" if owned else str(prod["price_label"])
+		var p_name_l: Label = row.get("name", null) as Label
+		var p_desc_l: Label = row.get("desc", null) as Label
+		if p_name_l != null:
+			p_name_l.text = "%s (%s)" % [Loc.iap_name(prod_id, str(prod["name"])), Loc.price_label(str(prod["price_label"]))]
+		if p_desc_l != null:
+			p_desc_l.text = Loc.iap_desc(prod_id, str(prod["desc"]))
+		var want_txt: String = Loc.t("owned") if owned else Loc.price_label(str(prod["price_label"]))
 		if btn.text != want_txt:
 			btn.text = want_txt
 		if btn.disabled != owned:
