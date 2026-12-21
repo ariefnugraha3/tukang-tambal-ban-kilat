@@ -163,10 +163,24 @@ class LicensePlateBackdrop:
 	var border_col: Color = Color("1D2126")
 	var rim_col: Color = Color("CFD5DD")
 	var bolt_col: Color = Color("6C7580")
+	var show_bolts: bool = true
+	var _sb_shadow: StyleBoxFlat
+	var _sb_body: StyleBoxFlat
+	var _sb_inner: StyleBoxFlat
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		clip_contents = false
+		_sb_shadow = StyleBoxFlat.new()
+		_sb_shadow.bg_color = Color(0.08, 0.10, 0.12, 0.28)
+		_sb_shadow.set_corner_radius_all(5)
+		_sb_body = StyleBoxFlat.new()
+		_sb_body.set_border_width_all(2)
+		_sb_body.set_corner_radius_all(4)
+		_sb_inner = StyleBoxFlat.new()
+		_sb_inner.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		_sb_inner.set_border_width_all(2)
+		_sb_inner.set_corner_radius_all(3)
 
 	func _draw() -> void:
 		var w: float = size.x
@@ -174,30 +188,24 @@ class LicensePlateBackdrop:
 		if w <= 8.0 or h <= 8.0:
 			return
 		# Bayangan tipis di bawah plat logam
-		var sh_sb := StyleBoxFlat.new()
-		sh_sb.bg_color = Color(0.08, 0.10, 0.12, 0.28)
-		sh_sb.set_corner_radius_all(5)
-		draw_style_box(sh_sb, Rect2(0.0, 2.5, w, h - 1.5))
+		draw_style_box(_sb_shadow, Rect2(0.0, 2.5, w, h - 1.5))
 
 		# Badan utama plat nomor TNKB (sudut agak mengotak, radius 4 px)
-		var body_sb := StyleBoxFlat.new()
-		body_sb.bg_color = plate_bg
-		body_sb.border_color = rim_col
-		body_sb.set_border_width_all(2)
-		body_sb.set_corner_radius_all(4)
-		draw_style_box(body_sb, Rect2(0.0, 0.0, w, h - 1.5))
+		_sb_body.bg_color = plate_bg
+		_sb_body.border_color = rim_col
+		draw_style_box(_sb_body, Rect2(0.0, 0.0, w, h - 1.5))
 
 		# Garis embos dalam khas plat nomor kendaraan Indonesia
-		var inner_sb := StyleBoxFlat.new()
-		inner_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-		inner_sb.border_color = border_col
-		inner_sb.set_border_width_all(2)
-		inner_sb.set_corner_radius_all(3)
-		draw_style_box(inner_sb, Rect2(3.0, 3.0, w - 6.0, h - 7.5))
+		_sb_inner.border_color = border_col
+		draw_style_box(_sb_inner, Rect2(3.0, 3.0, w - 6.0, h - 7.5))
 
-		# 2 titik baut dudukan plat di sisi kiri & kanan atas-tengah
-		draw_circle(Vector2(8.0, 8.0), 1.9, bolt_col)
-		draw_circle(Vector2(w - 8.0, 8.0), 1.9, bolt_col)
+		# Baut dudukan plat di sudut atas (serta sudut bawah untuk kartu besar)
+		if show_bolts and w >= 36.0 and h >= 22.0:
+			draw_circle(Vector2(8.0, 8.0), 1.9, bolt_col)
+			draw_circle(Vector2(w - 8.0, 8.0), 1.9, bolt_col)
+			if h >= 76.0:
+				draw_circle(Vector2(8.0, h - 9.5), 1.9, bolt_col)
+				draw_circle(Vector2(w - 8.0, h - 9.5), 1.9, bolt_col)
 
 
 class TireTreadBackdrop:
@@ -898,7 +906,7 @@ func _attach_tire_tread(btn: BaseButton, bg: Color, compact: bool = false, font_
 	return tread_bg
 
 
-func _make_license_plate(content: Control, bg: Color, border: Color, rim: Color, bolt: Color, pad_x: float = 16.0, pad_y: float = 8.0) -> PanelContainer:
+func _make_license_plate(content: Control, bg: Color, border: Color, rim: Color, bolt: Color, pad_x: float = 16.0, pad_y: float = 8.0, show_bolts: bool = true) -> PanelContainer:
 	var plate := PanelContainer.new()
 	plate.add_theme_stylebox_override("panel", _make_empty_pad_sb(0.0, 0.0))
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -908,6 +916,7 @@ func _make_license_plate(content: Control, bg: Color, border: Color, rim: Color,
 	lp_bg.border_col = border
 	lp_bg.rim_col = rim
 	lp_bg.bolt_col = bolt
+	lp_bg.show_bolts = show_bolts
 	lp_bg.show_behind_parent = true
 	lp_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	plate.add_child(lp_bg)
@@ -920,6 +929,22 @@ func _make_license_plate(content: Control, bg: Color, border: Color, rim: Color,
 	pad.add_child(content)
 	plate.add_child(pad)
 	return plate
+
+
+func _make_themed_plate(content: Control, variant: String = "white", pad_x: float = 14.0, pad_y: float = 10.0, show_bolts: bool = true) -> PanelContainer:
+	match variant:
+		"yellow":
+			return _make_license_plate(content, Color("F2C222"), Color("1D2126"), Color("B89012"), Color("6E580A"), pad_x, pad_y, show_bolts)
+		"black":
+			return _make_license_plate(content, Color("1D2126"), Color("E8EDF2"), Color("434B54"), Color("9AA4B0"), pad_x, pad_y, show_bolts)
+		"mint":
+			return _make_license_plate(content, Color("E7F5EC"), Color("236B42"), Color("B5D8C1"), Color("5B8F6C"), pad_x, pad_y, show_bolts)
+		"gold":
+			return _make_license_plate(content, Color("FCF4DF"), Color("8C6720"), Color("DEC488"), Color("8C6E2E"), pad_x, pad_y, show_bolts)
+		"alert":
+			return _make_license_plate(content, Color("FDF8F7"), Color("A84937"), Color("E0C8C4"), Color("9C6E68"), pad_x, pad_y, show_bolts)
+		_:
+			return _make_license_plate(content, Color("F6F8FA"), Color("1D2126"), Color("CFD5DD"), Color("8C96A3"), pad_x, pad_y, show_bolts)
 
 
 func sync_tread_button_state(btn: BaseButton) -> void:
@@ -1001,46 +1026,27 @@ func _make_tier_badge(top_tag: String, main_val: String, bg_col: Color, border_c
 	return {"box": box, "val_label": val, "top_label": cap}
 
 
-func _make_swatch_badge(col_a: Color, col_b: Color, tag_text: String) -> Control:
+func _make_swatch_badge(col_a: Color, col_b: Color, item_id: String = "", cat: String = "") -> Control:
+	var icon := CosmeticIcon.new()
+	icon.item_id = item_id
+	icon.cat = cat
+	icon.col_a = col_a
+	icon.col_b = col_b
+	icon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	icon.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
 	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(54, 54)
+	frame.custom_minimum_size = Vector2(58, 54)
 	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("F2F6F8")
+	sb.bg_color = CosmeticIcon.NIGHT_BG if icon.is_night_backdrop() else Color("F2F6F8")
 	sb.border_color = Color("4E606B")
 	sb.set_border_width_all(1)
 	sb.border_width_bottom = 3
 	sb.set_corner_radius_all(3)
-	sb.set_content_margin_all(4)
+	sb.set_content_margin_all(3)
 	frame.add_theme_stylebox_override("panel", sb)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 2)
-	frame.add_child(vb)
-
-	var swatch_hb := HBoxContainer.new()
-	swatch_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	swatch_hb.add_theme_constant_override("separation", 2)
-	vb.add_child(swatch_hb)
-
-	for sw_col: Color in [col_a, col_b]:
-		var sw := Panel.new()
-		sw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sw.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var sw_sb := StyleBoxFlat.new()
-		sw_sb.bg_color = sw_col
-		sw_sb.border_color = sw_col.darkened(0.22)
-		sw_sb.set_border_width_all(1)
-		sw_sb.set_corner_radius_all(2)
-		sw.add_theme_stylebox_override("panel", sw_sb)
-		swatch_hb.add_child(sw)
-
-	var cap := Label.new()
-	cap.text = tag_text
-	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(cap, 10, Palette.UI_MUTED_INK, "display")
-	vb.add_child(cap)
-	frame.set_meta("tag_label", cap)
+	frame.add_child(icon)
 	return frame
 
 
@@ -1539,15 +1545,12 @@ func _build_menus() -> void:
 	stat_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hood_margin.add_child(stat_row)
 
-	var day_pill := PanelContainer.new()
-	day_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	day_pill.add_theme_stylebox_override("panel", _make_inset_style(Color("2C3238"), 3, 3, Color("1F2429")))
-	stat_row.add_child(day_pill)
-
 	menu_day_label = Label.new()
-	menu_day_label.text = "  Hari 1  "
-	_style_label(menu_day_label, 16, Color("F8C668"), "display")
-	day_pill.add_child(menu_day_label)
+	menu_day_label.text = "Hari 1"
+	_style_label(menu_day_label, 14, Color("1D2126"), "display")
+	var day_pill: PanelContainer = _make_themed_plate(menu_day_label, "yellow", 14.0, 4.0)
+	day_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stat_row.add_child(day_pill)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1568,16 +1571,13 @@ func _build_menus() -> void:
 	spacer_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stat_row.add_child(spacer_r)
 
-	var money_pill := PanelContainer.new()
-	money_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	money_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_EMERALD_DARK, 3, 3, Color("274D35")))
-	stat_row.add_child(money_pill)
-
 	menu_money_label = Label.new()
-	menu_money_label.text = "  Rp 15.000  "
+	menu_money_label.text = "Rp 15.000"
 	menu_money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_style_label(menu_money_label, 16, Palette.FLOUR_WHITE, "display")
-	money_pill.add_child(menu_money_label)
+	_style_label(menu_money_label, 14, Color("72F09E"), "display")
+	var money_pill: PanelContainer = _make_themed_plate(menu_money_label, "black", 14.0, 4.0)
+	money_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stat_row.add_child(money_pill)
 
 	# Isi di atas bilah rolling door: teks status bersih + 4 item menu teks vertikal dengan jarak aman anti salah tap
 	var body_margin := MarginContainer.new()
@@ -1772,57 +1772,54 @@ func _make_blocking_backdrop(parent: Node, node_name: String) -> Control:
 func _build_recap_modal() -> void:
 	var rd: Dictionary = _make_rolling_door_modal(
 		menu_layer, "DailyRecapModal",
-		0.055, 0.255, 0.945, 0.745,
-		"Laporan Harian Bengkel", Color("FFD25A"), 25,
+		0.055, 0.23, 0.945, 0.77,
+		"Laporan Harian Bengkel", Color("FFD25A"), 24,
 		54.0, 26.0, 24, 66, 36, 10
 	)
 	recap_modal = rd["root"] as Control
 	recap_title_label = rd["title"] as Label
 	var vb: VBoxContainer = rd["body"] as VBoxContainer
 
-	var served_card := PanelContainer.new()
-	served_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.90), Color("627682"), 3, 9, 2))
-	vb.add_child(served_card)
-
 	recap_served_label = Label.new()
 	recap_served_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(recap_served_label, 17, Color("26343D"), "bold")
-	served_card.add_child(recap_served_label)
+	recap_served_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_label(recap_served_label, 16, Color("1D2126"), "bold")
+	var served_card: PanelContainer = _make_themed_plate(recap_served_label, "white", 16.0, 10.0)
+	vb.add_child(served_card)
 
 	var sp_top := Control.new()
 	sp_top.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(sp_top)
 
-	var earn_box := PanelContainer.new()
-	earn_box.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.90, 0.96, 0.92, 0.93), Color("5B8F6C"), 3, 18, 3))
-	vb.add_child(earn_box)
-
 	var earn_vb := VBoxContainer.new()
 	earn_vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	earn_vb.add_theme_constant_override("separation", 4)
-	earn_box.add_child(earn_vb)
+	var earn_box: PanelContainer = _make_themed_plate(earn_vb, "mint", 16.0, 14.0)
+	vb.add_child(earn_box)
 
 	var earn_cap := Label.new()
 	_bind_loc(earn_cap, "recap_earn_cap")
 	earn_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(earn_cap, 15, Color("3A5A45"), "medium")
+	earn_cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_label(earn_cap, 14, Color("3A5A45"), "medium")
 	earn_vb.add_child(earn_cap)
 
 	recap_earned_label = Label.new()
 	recap_earned_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(recap_earned_label, 36, Palette.UI_EMERALD_DARK, "display")
+	recap_earned_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_label(recap_earned_label, 28, Palette.UI_EMERALD_DARK, "display")
 	earn_vb.add_child(recap_earned_label)
 
 	var sp_bot := Control.new()
 	sp_bot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(sp_bot)
 
-	recap_double_btn = _make_button(Loc.t("recap_double_btn"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 18)
+	recap_double_btn = _make_button(Loc.t("recap_double_btn"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(0, 54), 16)
 	_bind_loc(recap_double_btn, "recap_double_btn")
 	recap_double_btn.pressed.connect(_on_recap_double_pressed)
 	vb.add_child(recap_double_btn)
 
-	recap_continue_btn = _make_button(Loc.t("recap_continue_btn"), Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(0, 52), 18)
+	recap_continue_btn = _make_button(Loc.t("recap_continue_btn"), Palette.UI_EMERALD, Palette.FLOUR_WHITE, Vector2(0, 52), 16)
 	_bind_loc(recap_continue_btn, "recap_continue_btn")
 	recap_continue_btn.pressed.connect(_on_recap_continue_pressed)
 	vb.add_child(recap_continue_btn)
@@ -1852,15 +1849,12 @@ func _build_shop_modal() -> void:
 	_style_hood_title(hdr_lbl, 25, Color("FFD25A"), HORIZONTAL_ALIGNMENT_LEFT)
 	hdr_hb.add_child(hdr_lbl)
 
-	var wallet_pill := PanelContainer.new()
-	wallet_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	wallet_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_EMERALD_DARK, 3, 6, Color("274D35")))
-	hdr_hb.add_child(wallet_pill)
-
 	shop_money_label = Label.new()
 	shop_money_label.text = "Rp 0"
-	_style_label(shop_money_label, 17, Palette.FLOUR_WHITE, "display")
-	wallet_pill.add_child(shop_money_label)
+	_style_label(shop_money_label, 16, Color("72F09E"), "display")
+	var wallet_pill: PanelContainer = _make_themed_plate(shop_money_label, "black", 15.0, 6.0)
+	wallet_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr_hb.add_child(wallet_pill)
 
 	shop_tabs = TabContainer.new()
 	shop_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1889,15 +1883,12 @@ func _build_shop_modal() -> void:
 
 	for upg_id: String in SaveManager.VALID_UPGRADE_IDS:
 		var cfg: Dictionary = GameManager.UPGRADES_CONFIG[upg_id] as Dictionary
-		var row_card := PanelContainer.new()
-		row_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		row_card.custom_minimum_size = Vector2(0, 88)
-		row_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("5C707B"), 3, 10, 2))
-		upg_list.add_child(row_card)
-
 		var row_hb := HBoxContainer.new()
 		row_hb.add_theme_constant_override("separation", 10)
-		row_card.add_child(row_hb)
+		var row_card: PanelContainer = _make_themed_plate(row_hb, "white", 14.0, 10.0)
+		row_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		row_card.custom_minimum_size = Vector2(0, 88)
+		upg_list.add_child(row_card)
 
 		var badge_dict: Dictionary = _make_tier_badge(Loc.t("shop_badge_level"), "1", Color("3B4952"), Color("263138"))
 		row_hb.add_child(badge_dict["box"] as Control)
@@ -1970,13 +1961,10 @@ func _build_shop_modal() -> void:
 	shop_tabs.add_child(cos_tab)
 
 	# Strip Progres Koleksi Kosmetik
-	var prog_card := PanelContainer.new()
-	prog_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.98, 0.95, 0.87, 0.93), Color("C6A25E"), 3, 8, 2))
-	cos_tab.add_child(prog_card)
-
 	var prog_vb := VBoxContainer.new()
 	prog_vb.add_theme_constant_override("separation", 4)
-	prog_card.add_child(prog_vb)
+	var prog_card: PanelContainer = _make_themed_plate(prog_vb, "gold", 14.0, 9.0)
+	cos_tab.add_child(prog_card)
 
 	var prog_hb := HBoxContainer.new()
 	prog_vb.add_child(prog_hb)
@@ -2058,13 +2046,10 @@ func _build_shop_modal() -> void:
 
 	for prod_id: String in ["remove_ads", "sultan_pack"]:
 		var prod: Dictionary = GameManager.IAP_PRODUCTS[prod_id] as Dictionary
-		var row_card := PanelContainer.new()
-		row_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.98, 0.95, 0.87, 0.94), Color("C6A25E"), 3, 12, 2))
-		iap_list.add_child(row_card)
-
 		var row_hb := HBoxContainer.new()
 		row_hb.add_theme_constant_override("separation", 10)
-		row_card.add_child(row_hb)
+		var row_card: PanelContainer = _make_themed_plate(row_hb, "gold", 14.0, 12.0)
+		iap_list.add_child(row_card)
 
 		var b_dict: Dictionary = _make_tier_badge(Loc.t("shop_badge_pack"), "VIP" if prod_id == "sultan_pack" else "PRO", Color("3B4952"), Color("263138"))
 		row_hb.add_child(b_dict["box"] as Control)
@@ -2077,7 +2062,8 @@ func _build_shop_modal() -> void:
 
 		var name_l := Label.new()
 		name_l.text = "%s (%s)" % [Loc.iap_name(prod_id, str(prod["name"])), Loc.price_label(str(prod["price_label"]))]
-		_style_label(name_l, 17, Color("232E35"), "display")
+		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_style_label(name_l, 15, Color("232E35"), "display")
 		info_vb.add_child(name_l)
 
 		var desc_l := Label.new()
@@ -2086,7 +2072,7 @@ func _build_shop_modal() -> void:
 		_style_label(desc_l, 14, Color("4D606B"), "medium")
 		info_vb.add_child(desc_l)
 
-		var iap_b := _make_button(Loc.t("buy"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(124, 50), 16)
+		var iap_b := _make_button(Loc.t("buy"), Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(118, 50), 15)
 		iap_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		iap_b.pressed.connect(_on_buy_iap_pressed.bind(prod_id))
 		row_hb.add_child(iap_b)
@@ -2116,15 +2102,12 @@ func _build_shop_modal() -> void:
 
 
 func _make_setting_toggle_row(parent_vb: VBoxContainer, title_key: String, sub_key: String, setting_key: String) -> Button:
-	var row_card := PanelContainer.new()
-	row_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("5C707B"), 3, 10, 2))
-	parent_vb.add_child(row_card)
-
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 10)
-	row_card.add_child(hb)
+	var row_card: PanelContainer = _make_themed_plate(hb, "white", 14.0, 10.0)
+	row_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent_vb.add_child(row_card)
 
 	var text_vb := VBoxContainer.new()
 	text_vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2181,15 +2164,12 @@ func _build_settings_modal() -> void:
 	var vb: VBoxContainer = rd["body"] as VBoxContainer
 
 	# Baris Pemilih Bahasa (ID <-> EN)
-	var lang_card := PanelContainer.new()
-	lang_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lang_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("5C707B"), 3, 10, 2))
-	vb.add_child(lang_card)
-
 	var lang_hb := HBoxContainer.new()
 	lang_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	lang_hb.add_theme_constant_override("separation", 10)
-	lang_card.add_child(lang_hb)
+	var lang_card: PanelContainer = _make_themed_plate(lang_hb, "white", 14.0, 10.0)
+	lang_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(lang_card)
 
 	var lang_vb := VBoxContainer.new()
 	lang_vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2217,15 +2197,12 @@ func _build_settings_modal() -> void:
 	_vib_toggle = _make_setting_toggle_row(vb, "set_vib_title", "set_vib_sub", "vibration_enabled")
 	_motion_toggle = _make_setting_toggle_row(vb, "set_motion_title", "set_motion_sub", "reduced_motion")
 
-	var q_card := PanelContainer.new()
-	q_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	q_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("5C707B"), 3, 10, 2))
-	vb.add_child(q_card)
-
 	var q_row := HBoxContainer.new()
 	q_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	q_row.add_theme_constant_override("separation", 10)
-	q_card.add_child(q_row)
+	var q_card: PanelContainer = _make_themed_plate(q_row, "white", 14.0, 10.0)
+	q_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(q_card)
 
 	var q_vb := VBoxContainer.new()
 	q_vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2319,17 +2296,14 @@ func _build_modals() -> void:
 	r_sp1.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	r_vb.add_child(r_sp1)
 
-	var r_box := PanelContainer.new()
-	r_box.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("8F6A64"), 3, 16, 2))
-	r_vb.add_child(r_box)
-
 	var r_desc := Label.new()
 	_bind_loc(r_desc, "revive_desc")
 	r_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	r_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	r_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_label(r_desc, 16, Color("232E35"), "medium")
-	r_box.add_child(r_desc)
+	var r_box: PanelContainer = _make_themed_plate(r_desc, "alert", 16.0, 14.0)
+	r_vb.add_child(r_box)
 
 	var r_sp2 := Control.new()
 	r_sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2367,17 +2341,14 @@ func _build_modals() -> void:
 	o_sp1.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	o_vb.add_child(o_sp1)
 
-	var o_box := PanelContainer.new()
-	o_box.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("627682"), 3, 16, 2))
-	o_vb.add_child(o_box)
-
 	var o_desc := Label.new()
 	_bind_loc(o_desc, "overtime_desc")
 	o_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	o_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	o_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_label(o_desc, 16, Color("232E35"), "medium")
-	o_box.add_child(o_desc)
+	var o_box: PanelContainer = _make_themed_plate(o_desc, "white", 16.0, 14.0)
+	o_vb.add_child(o_box)
 
 	var o_sp2 := Control.new()
 	o_sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2414,17 +2385,14 @@ func _build_modals() -> void:
 	c_sp1.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	c_vb.add_child(c_sp1)
 
-	var c_box := PanelContainer.new()
-	c_box.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("627682"), 3, 16, 2))
-	c_vb.add_child(c_box)
-
 	var c_desc := Label.new()
 	_bind_loc(c_desc, "exit_desc")
 	c_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	c_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	c_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_label(c_desc, 16, Color("26343D"), "medium")
-	c_box.add_child(c_desc)
+	var c_box: PanelContainer = _make_themed_plate(c_desc, "white", 16.0, 14.0)
+	c_vb.add_child(c_box)
 
 	var c_sp2 := Control.new()
 	c_sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2450,9 +2418,9 @@ func _build_modals() -> void:
 func _build_credits_modal() -> void:
 	var cr_rd: Dictionary = _make_rolling_door_modal(
 		modal_layer, "CreditsModal",
-		0.065, 0.215, 0.935, 0.785,
+		0.065, 0.20, 0.935, 0.80,
 		Loc.t("credits_title"), Color("FFD25A"), 27,
-		54.0, 26.0, 24, 62, 36, 8
+		54.0, 26.0, 24, 72, 36, 8
 	)
 	credits_modal = cr_rd["root"] as Control
 	_bind_loc(cr_rd["title"] as Label, "credits_title")
@@ -2477,13 +2445,10 @@ func _build_credits_modal() -> void:
 	vb.add_child(sp_top)
 
 	for entry: Array in info_entries:
-		var box := PanelContainer.new()
-		box.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.91), Color("5C707B"), 3, 8, 2))
-		vb.add_child(box)
-
 		var evb := VBoxContainer.new()
 		evb.add_theme_constant_override("separation", 2)
-		box.add_child(evb)
+		var box: PanelContainer = _make_themed_plate(evb, "white", 14.0, 9.0)
+		vb.add_child(box)
 
 		var k_lbl := Label.new()
 		_bind_loc(k_lbl, str(entry[0]))
@@ -2574,16 +2539,13 @@ func _build_system_overlays() -> void:
 	e_sp1.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	e_vb.add_child(e_sp1)
 
-	var e_box := PanelContainer.new()
-	e_box.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("8F6A64"), 3, 16, 2))
-	e_vb.add_child(e_box)
-
 	error_msg_label = Label.new()
 	error_msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	error_msg_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	error_msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_label(error_msg_label, 16, Color("232E35"), "medium")
-	e_box.add_child(error_msg_label)
+	var e_box: PanelContainer = _make_themed_plate(error_msg_label, "alert", 16.0, 14.0)
+	e_vb.add_child(e_box)
 
 	var e_sp2 := Control.new()
 	e_sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -3034,17 +2996,14 @@ func _ensure_cosmetic_cat_built(cat: String) -> void:
 	for entry_v: Variant in entries:
 		var entry: Dictionary = entry_v as Dictionary
 		var item_id: String = str(entry["id"])
-		var row_card := PanelContainer.new()
-		row_card.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.95, 0.97, 0.98, 0.92), Color("5C707B"), 3, 10, 2))
-		cat_box.add_child(row_card)
-
 		var row_hb := HBoxContainer.new()
 		row_hb.add_theme_constant_override("separation", 10)
-		row_card.add_child(row_hb)
+		var row_card: PanelContainer = _make_themed_plate(row_hb, "white", 14.0, 10.0)
+		cat_box.add_child(row_card)
 
 		var swatch_a := Color(str(entry.get("swatch_a", "C99A62")))
 		var swatch_b := Color(str(entry.get("swatch_b", "8C4A1E")))
-		var swatch_badge := _make_swatch_badge(swatch_a, swatch_b, Loc.cosmetic_cat_meta(cat, "badge", str(meta["badge"])))
+		var swatch_badge := _make_swatch_badge(swatch_a, swatch_b, item_id, cat)
 		row_hb.add_child(swatch_badge)
 
 		var info_vb := VBoxContainer.new()
@@ -3062,14 +3021,12 @@ func _ensure_cosmetic_cat_built(cat: String) -> void:
 		var bonus_tag: String = str(entry.get("bonus_tag", ""))
 		var perk_lbl: Label = null
 		if not bonus_tag.is_empty():
-			var perk_pill := PanelContainer.new()
-			perk_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			perk_pill.add_theme_stylebox_override("panel", _make_inset_style(Palette.UI_SAGE_TINT, 2, 3, Color("8EB89B")))
-			info_vb.add_child(perk_pill)
 			perk_lbl = Label.new()
 			perk_lbl.text = Loc.tf("shop_bonus_fmt", [Loc.cosmetic_bonus(item_id, bonus_tag)])
-			_style_label(perk_lbl, 13, Palette.UI_EMERALD_DARK, "display")
-			perk_pill.add_child(perk_lbl)
+			_style_label(perk_lbl, 12, Palette.UI_EMERALD_DARK, "display")
+			var perk_pill: PanelContainer = _make_themed_plate(perk_lbl, "mint", 8.0, 3.0, false)
+			perk_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			info_vb.add_child(perk_pill)
 
 		var desc_l := Label.new()
 		desc_l.text = Loc.cosmetic_desc(item_id, str(entry["desc"]))
@@ -3089,7 +3046,6 @@ func _ensure_cosmetic_cat_built(cat: String) -> void:
 			"desc": desc_l,
 			"perk": perk_lbl,
 			"bonus_raw": bonus_tag,
-			"swatch_tag": swatch_badge.get_meta("tag_label", null),
 			"price": int(entry["price"]),
 			"palette": "emerald",
 		}
@@ -3180,7 +3136,7 @@ func show_main_menu() -> void:
 	_sync_workbench_viewport_state()
 	if GameManager != null:
 		_on_day_started(GameManager.get_current_day())
-		menu_money_label.text = "  " + GameManager.format_rp(GameManager.get_money()) + "  "
+		menu_money_label.text = GameManager.format_rp(GameManager.get_money())
 		_refresh_menu_status()
 	if menu_play_btn != null and menu_play_btn.is_inside_tree():
 		menu_play_btn.grab_focus()
@@ -3502,9 +3458,9 @@ func spawn_floating_text(text: String, world_pos: Vector3, camera: Camera3D, col
 func _on_money_changed(new_amount: int) -> void:
 	var txt: String = GameManager.format_rp(new_amount)
 	money_label.text = txt
-	menu_money_label.text = "  " + txt + "  "
+	menu_money_label.text = txt
 	if shop_money_label != null:
-		shop_money_label.text = "  " + txt + "  "
+		shop_money_label.text = txt
 	_shop_dirty = true
 
 
@@ -3517,7 +3473,7 @@ func _on_reputation_changed(new_rep: int) -> void:
 
 func _on_day_started(day_num: int) -> void:
 	day_hud_label.text = Loc.tf("day_fmt", [day_num])
-	menu_day_label.text = "  " + Loc.tf("day_fmt", [day_num]) + "  "
+	menu_day_label.text = Loc.tf("day_fmt", [day_num])
 
 
 func _refresh_shop_ui() -> void:
@@ -3530,7 +3486,7 @@ func _refresh_shop_ui() -> void:
 	_shop_dirty = false
 
 	var cur_money: int = GameManager.get_money()
-	var money_txt: String = "  " + GameManager.format_rp(cur_money) + "  "
+	var money_txt: String = GameManager.format_rp(cur_money)
 	if shop_money_label.text != money_txt:
 		shop_money_label.text = money_txt
 
@@ -3582,11 +3538,9 @@ func _refresh_shop_ui() -> void:
 		var cat: String = str(row["cat"])
 		var btn: Button = row["btn"] as Button
 		var c_entry: Dictionary = GameManager.get_cosmetic_entry(cat, item_id)
-		var c_meta: Dictionary = GameManager.COSMETIC_CATEGORY_META[cat] as Dictionary
 		var c_name_l: Label = row.get("name", null) as Label
 		var c_desc_l: Label = row.get("desc", null) as Label
 		var c_perk_l: Label = row.get("perk", null) as Label
-		var c_tag_l: Label = row.get("swatch_tag", null) as Label
 		if c_name_l != null:
 			c_name_l.text = Loc.cosmetic_name(item_id, str(c_entry.get("name", item_id)))
 		if c_desc_l != null:
@@ -3594,8 +3548,6 @@ func _refresh_shop_ui() -> void:
 		if c_perk_l != null:
 			var raw_bonus: String = str(row.get("bonus_raw", ""))
 			c_perk_l.text = Loc.tf("shop_bonus_fmt", [Loc.cosmetic_bonus(item_id, raw_bonus)])
-		if c_tag_l != null:
-			c_tag_l.text = Loc.cosmetic_cat_meta(cat, "badge", str(c_meta["badge"]))
 		var unlocked: bool = GameManager.is_cosmetic_unlocked(item_id)
 		var equipped: bool = GameManager.get_equipped_cosmetic(cat) == item_id
 		var want_txt: String

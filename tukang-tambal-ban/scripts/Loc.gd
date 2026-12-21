@@ -47,7 +47,7 @@ const UI_TEXT: Dictionary = {
 	"recap_earn_cap": {"id": "Total Pendapatan Shift Hari Ini", "en": "Today's Shift Earnings"},
 	"recap_double_btn": {"id": "Klaim 2x Gaji (Tonton Iklan)", "en": "Claim 2x Pay (Watch Ad)"},
 	"recap_continue_btn": {"id": "Lanjut ke Toko & Hari Berikutnya", "en": "Go to Shop & Next Day"},
-	"recap_double_bonus_fmt": {"id": "%s (+2x BONUS!)", "en": "%s (+2x BONUS!)"},
+	"recap_double_bonus_fmt": {"id": "%s\n(+2x BONUS!)", "en": "%s\n(+2x BONUS!)"},
 
 	# Shop Modal
 	"shop_title": {"id": "Toko & Upgrade", "en": "Shop & Upgrades"},
