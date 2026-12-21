@@ -102,10 +102,10 @@ func _ready() -> void:
 func _build_lighting_and_camera() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("E3D2B7")
+	env.background_color = Color("E4E8EC")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Palette.SUN
-	env.ambient_light_energy = 0.36
+	env.ambient_light_color = Color("F4F7FA")
+	env.ambient_light_energy = 0.40
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 1.28
 
@@ -114,19 +114,19 @@ func _build_lighting_and_camera() -> void:
 	we.environment = env
 	add_child(we)
 
-	# Pencahayaan studio bengkel seimbang agar velg alloy & mur krom berkilau tajam tanpa overexposure putih!
+	# Pencahayaan studio bengkel netral agar velg alloy & mur krom tampil natural tanpa warna kuning
 	var key_light := DirectionalLight3D.new()
 	key_light.name = "KeyLight"
-	key_light.light_color = Color("FFF1D6")
-	key_light.light_energy = 0.92
+	key_light.light_color = Color("FFFFFF")
+	key_light.light_energy = 0.94
 	key_light.shadow_enabled = false
 	key_light.rotation_degrees = Vector3(-48.0, 38.0, 0.0)
 	add_child(key_light)
 
 	var fill_light := DirectionalLight3D.new()
 	fill_light.name = "FillLight"
-	fill_light.light_color = Color("D4E3F6")
-	fill_light.light_energy = 0.34
+	fill_light.light_color = Color("DDE8F7")
+	fill_light.light_energy = 0.36
 	fill_light.shadow_enabled = false
 	fill_light.rotation_degrees = Vector3(-26.0, -142.0, 0.0)
 	add_child(fill_light)
@@ -147,30 +147,30 @@ func _build_workbench_table() -> void:
 	var table_mesh := MeshInstance3D.new()
 	table_mesh.name = "WorkbenchTableMesh"
 	table_mesh.mesh = MeshFactory.get_or_build("wb_table_base_v3", func(b: MeshFactory.MeshBuilder) -> void:
-		# Papan meja kayu bengkel hangat penuh sampai tepi bawah layar (7 papan rapat agar bebas celah)
+		# Papan meja kayu natural netral (7 papan rapat agar bebas celah)
 		var plank_cols: Array[Color] = [
-			Color("C49663"),
-			Color("BA8B59"),
-			Color("C89C6A"),
-			Color("B88855"),
-			Color("C29460"),
-			Color("BC8D5B"),
-			Color("C59866"),
+			Color("C2B5A6"),
+			Color("B8AA9B"),
+			Color("C7BBA9"),
+			Color("B4A696"),
+			Color("C0B3A3"),
+			Color("BAAc9D"),
+			Color("C4B7A7"),
 		]
 		for p_i: int in plank_cols.size():
 			var pz: float = -0.56 + float(p_i) * 0.28
 			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.055, pz)), Vector3(2.56, 0.095, 0.272), 0.008, plank_cols[p_i])
-		# Dinding latar kayu bengkel lembut di tepi belakang meja kerja + rak perkakas mini
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.26, -0.74)), Vector3(2.60, 0.72, 0.08), 0.02, Color("D7C2A4"))
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.06, -0.68)), Vector3(2.56, 0.14, 0.08), 0.018, Palette.CARAMEL)
-		# Properti latar meja kerja: kaleng oli merah, lap kain terakota, & kotak tambal di pojok belakang
+		# Dinding latar bengkel netral di tepi belakang meja kerja + lis rak
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.26, -0.74)), Vector3(2.60, 0.72, 0.08), 0.02, Color("CFD5DB"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.06, -0.68)), Vector3(2.56, 0.14, 0.08), 0.018, Color("7B6552"))
+		# Properti latar meja kerja: kaleng oli merah, lap kain oranye, & kotak tambal di pojok belakang
 		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.74, 0.11, -0.55)), 0.055, 0.058, 0.19, Palette.TENT_BAJA_RED, 10)
 		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.74, 0.22, -0.55)), 0.022, 0.026, 0.04, Palette.CHROME_WARM, 8)
 		b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.22), Vector3(0.74, 0.028, -0.52)), Vector3(0.24, 0.045, 0.18), 0.015, Palette.TENT_PECEL_ORANGE)
 		b.add_rounded_slab(Transform3D(Basis(Vector3.UP, -0.15), Vector3(0.54, 0.055, -0.55)), Vector3(0.16, 0.10, 0.12), 0.015, Palette.TENT_BLUE)
-		# Alas kerja karet anti-selip berbingkai lembut di tengah meja
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.002, 0.04)), Vector3(1.34, 0.016, 0.96), 0.008, Color("2E2723"))
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.008, 0.04)), Vector3(1.26, 0.010, 0.88), 0.005, Color("3D342F"))
+		# Alas kerja karet anti-selip netral di tengah meja
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.002, 0.04)), Vector3(1.34, 0.016, 0.96), 0.008, Color("282C30"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.008, 0.04)), Vector3(1.26, 0.010, 0.88), 0.005, Color("3A3F45"))
 	)
 	table_mesh.material_override = Palette.mat_matte()
 	add_child(table_mesh)

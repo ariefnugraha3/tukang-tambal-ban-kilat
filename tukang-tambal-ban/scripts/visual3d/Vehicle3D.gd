@@ -269,6 +269,14 @@ func _apply_vehicle_meshes(vid: String) -> void:
 				sp_shadow_r = 0.68
 			"V08":
 				sp_shadow_r = 0.74
+			"V13", "V14":
+				sp_shadow_r = 0.78
+			"V15":
+				sp_shadow_r = 0.64
+			"V16":
+				sp_shadow_r = 0.56
+			"V17":
+				sp_shadow_r = 0.68
 		_shadow_mesh.visible = (vid != "V12")
 		if _shadow_mesh.visible:
 			_shadow_mesh.mesh = MeshFactory.get_shadow_disc(24, sp_shadow_r, 0.36)
@@ -286,6 +294,16 @@ func _apply_vehicle_meshes(vid: String) -> void:
 			"V12":
 				# Tepat di bawah lambung kapal (atas tepi atap tenda) agar tak terpotong HUD atas!
 				sp_label_h = -0.36
+			"V13":
+				sp_label_h = 1.18
+			"V14":
+				sp_label_h = 1.24
+			"V15":
+				sp_label_h = 1.32
+			"V16":
+				sp_label_h = 1.05
+			"V17":
+				sp_label_h = 1.38
 		_label_anchor.position = Vector3(0.0, sp_label_h, 0.0)
 		return
 

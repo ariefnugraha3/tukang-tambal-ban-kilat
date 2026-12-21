@@ -1,12 +1,17 @@
 class_name SpecialVehicle3D
 extends Node3D
 
-## SpecialVehicle3D: Kendaraan absurd/lucu spesial (V08..V12) bergaya Cozy Toy Diorama.
+## SpecialVehicle3D: Kendaraan absurd/lucu spesial (V08..V17) bergaya Cozy Toy Diorama.
 ## - V08: Kereta Api Nyasar (melaju di atas rel kayu instan tepat di depan bengkel)
 ## - V09: Helikopter Bos (melayang di udara depan atap dengan baling-baling berputar & bayangan di aspal)
 ## - V10: Drone Paket COD (melayang goyang di depan pintu bengkel dengan 4 baling-baling & dus COD)
 ## - V11: Pesawat Nyangkut (mendarat darurat miring di atas atap tenda bengkel!)
 ## - V12: Kapal Laut Nyasar (berlayar di sungai belakang bengkel!)
+## - V13: Tank Nyasar (meriam disumbat gabus merah!)
+## - V14: Buldozer Ngamuk (sekop depan baja + lampu rotator kuning!)
+## - V15: Forklift Oleng (tiang mast + palet kardus & ban cadangan!)
+## - V16: Gerobak Sorong (bak cor semen + kerucut mini + roda gemuk!)
+## - V17: UFO Nyasar (piring terbang melayang + ring lampu neon + alien hijau imut!)
 ##
 ## Semua mesh dibangun prosedural lewat MeshFactory (<= 2000 segitiga per kendaraan) dan
 ## memakai material bersama Palette agar tetap ringan di Android & WebGL2.
@@ -17,6 +22,11 @@ const TARGET_POS_BY_ID: Dictionary = {
 	"V10": Vector3(0.0, 1.38, -0.05),
 	"V11": Vector3(0.0, 2.40, -1.85),
 	"V12": Vector3(-0.08, -0.14, -6.32),
+	"V13": Vector3(0.0, 0.0, 0.0),
+	"V14": Vector3(0.0, 0.0, 0.0),
+	"V15": Vector3(0.0, 0.0, 0.0),
+	"V16": Vector3(0.0, 0.0, 0.0),
+	"V17": Vector3(0.0, 0.68, 0.0),
 }
 
 const SPAWN_POS_BY_ID: Dictionary = {
@@ -25,6 +35,11 @@ const SPAWN_POS_BY_ID: Dictionary = {
 	"V10": Vector3(4.0, 4.4, -0.4),
 	"V11": Vector3(-4.8, 5.3, -1.85),
 	"V12": Vector3(-4.9, -0.14, -6.32),
+	"V13": Vector3(-5.2, 0.0, 0.0),
+	"V14": Vector3(-5.2, 0.0, 0.0),
+	"V15": Vector3(-5.2, 0.0, 0.0),
+	"V16": Vector3(-5.2, 0.0, 0.0),
+	"V17": Vector3(0.0, 4.8, 0.0),
 }
 
 const EXIT_POS_BY_ID: Dictionary = {
@@ -33,6 +48,11 @@ const EXIT_POS_BY_ID: Dictionary = {
 	"V10": Vector3(0.0, 5.6, -0.3),
 	"V11": Vector3(5.4, 5.5, -1.85),
 	"V12": Vector3(5.1, -0.14, -6.32),
+	"V13": Vector3(5.2, 0.0, 0.0),
+	"V14": Vector3(5.2, 0.0, 0.0),
+	"V15": Vector3(5.2, 0.0, 0.0),
+	"V16": Vector3(5.2, 0.0, 0.0),
+	"V17": Vector3(0.0, 5.8, 0.0),
 }
 
 const RIVER_SHIP_REST_LOCAL := Vector3(-0.08, -0.14, -6.32)
@@ -45,6 +65,11 @@ const BADGE_OFFSET_BY_ID: Dictionary = {
 	"V10": Vector3(0.0, 1.14, 0.0),
 	"V11": Vector3(0.0, 0.94, 0.0),
 	"V12": Vector3(0.0, -0.45, 0.0),
+	"V13": Vector3(0.0, 1.18, 0.0),
+	"V14": Vector3(0.0, 1.24, 0.0),
+	"V15": Vector3(0.0, 1.32, 0.0),
+	"V16": Vector3(0.0, 1.05, 0.0),
+	"V17": Vector3(0.0, 1.38, 0.0),
 }
 
 var vehicle_id: String = ""
@@ -71,6 +96,9 @@ var _cod_box_node: Node3D = null
 var _train_wheels: Array[Node3D] = []
 var _puff_nodes: Array[Node3D] = []
 var _leak_jet_node: Node3D = null
+var _dozer_beacon_node: Node3D = null
+var _fork_pallet_node: Node3D = null
+var _ufo_light_ring: Node3D = null
 var _move_tween: Tween = null
 var _pop_tween: Tween = null
 var _anim_t: float = 0.0
@@ -80,16 +108,19 @@ var _depart_success: bool = false
 
 
 static func prewarm_all() -> void:
-	for vid: String in ["V08", "V09", "V10", "V11", "V12"]:
+	for vid: String in ["V08", "V09", "V10", "V11", "V12", "V13", "V14", "V15", "V16", "V17"]:
 		_build_body_mesh(vid)
 		_build_glass_mesh(vid)
-		_build_rail_mesh()
-		_build_rotor_bar_mesh()
-		_build_drone_prop_mesh()
-		_build_train_wheel_mesh()
-		_build_cod_box_mesh()
-		_build_puff_mesh(Color("FFFBF5"))
-		_build_puff_mesh(Color("8CD8EA"))
+	_build_rail_mesh()
+	_build_rotor_bar_mesh()
+	_build_drone_prop_mesh()
+	_build_train_wheel_mesh()
+	_build_cod_box_mesh()
+	_build_dozer_beacon_mesh()
+	_build_fork_pallet_mesh()
+	_build_ufo_light_ring_mesh()
+	_build_puff_mesh(Color("FFFBF5"))
+	_build_puff_mesh(Color("8CD8EA"))
 	MeshFactory.get_shadow_disc(18, 0.72, 0.36)
 	MeshFactory.get_shadow_disc(18, 0.42, 0.32)
 
@@ -223,6 +254,33 @@ func _ensure_structure() -> void:
 	_leak_jet_node.visible = false
 	_model_pivot.add_child(_leak_jet_node)
 
+	_dozer_beacon_node = Node3D.new()
+	_dozer_beacon_node.name = "DozerBeacon"
+	var db_mi := MeshInstance3D.new()
+	db_mi.mesh = _build_dozer_beacon_mesh()
+	db_mi.material_override = Palette.mat_lamp()
+	_dozer_beacon_node.add_child(db_mi)
+	_dozer_beacon_node.visible = false
+	_model_pivot.add_child(_dozer_beacon_node)
+
+	_fork_pallet_node = Node3D.new()
+	_fork_pallet_node.name = "ForkliftPallet"
+	var fp_mi := MeshInstance3D.new()
+	fp_mi.mesh = _build_fork_pallet_mesh()
+	fp_mi.material_override = Palette.mat_matte()
+	_fork_pallet_node.add_child(fp_mi)
+	_fork_pallet_node.visible = false
+	_model_pivot.add_child(_fork_pallet_node)
+
+	_ufo_light_ring = Node3D.new()
+	_ufo_light_ring.name = "UfoLightRing"
+	var ul_mi := MeshInstance3D.new()
+	ul_mi.mesh = _build_ufo_light_ring_mesh()
+	ul_mi.material_override = Palette.mat_lamp()
+	_ufo_light_ring.add_child(ul_mi)
+	_ufo_light_ring.visible = false
+	_model_pivot.add_child(_ufo_light_ring)
+
 	_badge_anchor = Node3D.new()
 	_badge_anchor.name = "BadgeAnchor"
 	_model_pivot.add_child(_badge_anchor)
@@ -282,6 +340,36 @@ func setup_embedded(vid: String) -> void:
 			_model_pivot.scale = Vector3(0.92, 0.86, 0.92)
 			rotation_degrees = Vector3.ZERO
 			_rail_node.visible = false
+		"V13":
+			# Tank mini militer lucu di jalan aspal
+			_model_pivot.position = Vector3(0.0, 0.0, 0.0)
+			_model_pivot.scale = Vector3(0.84, 0.86, 0.84)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.visible = false
+		"V14":
+			# Buldozer kuning bantet dengan sekop depan baja
+			_model_pivot.position = Vector3(0.0, 0.0, 0.0)
+			_model_pivot.scale = Vector3(0.82, 0.84, 0.84)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.visible = false
+		"V15":
+			# Forklift oranye mungil dengan palet kayu & ban cadangan
+			_model_pivot.position = Vector3(0.0, 0.0, 0.0)
+			_model_pivot.scale = Vector3(0.84, 0.84, 0.84)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.visible = false
+		"V16":
+			# Gerobak sorong bangunan + kuli proyek chibi mendorong dari belakang!
+			_model_pivot.position = Vector3(0.0, 0.0, 0.0)
+			_model_pivot.scale = Vector3(0.90, 0.90, 0.90)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.visible = false
+		"V17":
+			# UFO piring terbang melayang di atas slot antrean jalan!
+			_model_pivot.position = Vector3(0.0, 0.68, 0.0)
+			_model_pivot.scale = Vector3(0.86, 0.86, 0.86)
+			rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			_rail_node.visible = false
 
 	_target_local_pos = _model_pivot.position
 	_configure_subparts_embedded(vid)
@@ -295,12 +383,15 @@ func _configure_subparts_embedded(vid: String) -> void:
 	_prop_nose.visible = (vid == "V11")
 	_cod_box_node.visible = (vid == "V10")
 	_leak_jet_node.visible = (vid == "V12")
+	_dozer_beacon_node.visible = (vid == "V14")
+	_fork_pallet_node.visible = (vid == "V15")
+	_ufo_light_ring.visible = (vid == "V17")
 	for dr: Node3D in _drone_rotors:
 		dr.visible = (vid == "V10")
 	for tw: Node3D in _train_wheels:
 		tw.visible = (vid == "V08")
 	for pf: Node3D in _puff_nodes:
-		pf.visible = (vid == "V08" or vid == "V12")
+		pf.visible = (vid == "V08" or vid == "V12" or vid == "V14")
 
 	if vid == "V09":
 		_rotor_main.position = Vector3(0.0, 0.44, 0.0)
@@ -321,6 +412,12 @@ func _configure_subparts_embedded(vid: String) -> void:
 			_train_wheels[w_i].position = Vector3(wx[w_i], 0.17, 0.22)
 	elif vid == "V12":
 		_leak_jet_node.position = Vector3(0.22, 0.20, 0.30)
+	elif vid == "V14":
+		_dozer_beacon_node.position = Vector3(-0.14, 0.96, 0.0)
+	elif vid == "V15":
+		_fork_pallet_node.position = Vector3(0.54, 0.22, 0.0)
+	elif vid == "V17":
+		_ufo_light_ring.position = Vector3(0.0, 0.045, 0.0)
 
 
 func set_water_leak_visible(show: bool) -> void:
@@ -394,13 +491,16 @@ func _configure_subparts(vid: String) -> void:
 	_prop_nose.visible = (vid == "V11")
 	_cod_box_node.visible = (vid == "V10")
 	_leak_jet_node.visible = (vid == "V12")
+	_dozer_beacon_node.visible = (vid == "V14")
+	_fork_pallet_node.visible = (vid == "V15")
+	_ufo_light_ring.visible = (vid == "V17")
 
 	for dr: Node3D in _drone_rotors:
 		dr.visible = (vid == "V10")
 	for tw: Node3D in _train_wheels:
 		tw.visible = (vid == "V08")
 	for pf: Node3D in _puff_nodes:
-		pf.visible = (vid == "V08" or vid == "V12")
+		pf.visible = (vid == "V08" or vid == "V12" or vid == "V14")
 
 	if vid == "V09":
 		_rotor_main.position = Vector3(0.0, 0.44, 0.0)
@@ -432,6 +532,17 @@ func _configure_subparts(vid: String) -> void:
 	elif vid == "V12":
 		_leak_jet_node.position = Vector3(0.22, 0.20, 0.30)
 		_shadow_mi.visible = false
+	elif vid == "V14":
+		_dozer_beacon_node.position = Vector3(-0.14, 0.96, 0.0)
+		_shadow_mi.visible = false
+	elif vid == "V15":
+		_fork_pallet_node.position = Vector3(0.54, 0.22, 0.0)
+		_shadow_mi.visible = false
+	elif vid == "V17":
+		_ufo_light_ring.position = Vector3(0.0, 0.045, 0.0)
+		_shadow_mi.mesh = MeshFactory.get_shadow_disc(18, 0.68, 0.36)
+		_shadow_mi.position = Vector3(_target_local_pos.x, 0.046, _target_local_pos.z)
+		_shadow_mi.visible = true
 	else:
 		_shadow_mi.visible = false
 
@@ -564,6 +675,29 @@ func _process(delta: float) -> void:
 					_leak_jet_node.position = Vector3(0.22 + jt * 0.16, 0.22 + sin(jt * PI) * 0.34, 0.34)
 					var js: float = 0.65 + sin(jt * PI) * 0.65
 					_leak_jet_node.scale = Vector3(js, js, js)
+		"V13":
+			if not reduced and _arrived and not is_departing:
+				_model_pivot.position.y = _target_local_pos.y + absf(sin(_anim_t * 16.0)) * 0.008
+		"V14":
+			if not reduced:
+				_dozer_beacon_node.rotate_y(delta * 7.5)
+				var b_sc: float = 0.92 + absf(sin(_anim_t * 6.0)) * 0.22
+				_dozer_beacon_node.scale = Vector3(b_sc, b_sc, b_sc)
+				_update_puffs(Vector3(0.24, 0.78, 0.20), 0.56, 0.28)
+				if _arrived and not is_departing:
+					_model_pivot.position.y = _target_local_pos.y + absf(sin(_anim_t * 15.0)) * 0.009
+		"V15":
+			if not reduced and _arrived and not is_departing:
+				_fork_pallet_node.position.y = 0.22 + sin(_anim_t * 3.8) * 0.032
+				_fork_pallet_node.rotation_degrees = Vector3(0.0, 0.0, sin(_anim_t * 5.2) * 3.0)
+		"V16":
+			if not reduced and _arrived and not is_departing:
+				_model_pivot.rotation_degrees = Vector3(0.0, -90.0 if not is_embedded else 0.0, sin(_anim_t * 4.4) * 2.2)
+		"V17":
+			_ufo_light_ring.rotate_y(delta * (3.6 if not reduced else 1.2))
+			if _arrived and not is_departing and not reduced:
+				_model_pivot.position.y = _target_local_pos.y + sin(_anim_t * 3.2) * 0.08
+				_model_pivot.rotation_degrees = Vector3(sin(_anim_t * 2.1) * 4.0, 0.0, cos(_anim_t * 2.7) * 5.5)
 
 
 func _update_puffs(origin: Vector3, rise_h: float, drift_back: float) -> void:
@@ -630,6 +764,34 @@ static func _build_puff_mesh(col: Color) -> ArrayMesh:
 	var key: String = "special_puff_%s" % col.to_html(false)
 	return MeshFactory.get_or_build(key, func(b: MeshFactory.MeshBuilder) -> void:
 		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3.ZERO), Vector3(0.088, 0.075, 0.088), col)
+	)
+
+
+static func _build_dozer_beacon_mesh() -> ArrayMesh:
+	return MeshFactory.get_or_build("special_dozer_beacon_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, 0.0)), 0.048, 0.056, 0.04, Palette.RUBBER_DARK, 8)
+		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.075, 0.0)), 0.044, 0.048, 0.075, Palette.ACCENT_GOLD, 8)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.036, 0.075, 0.0)), Vector3(0.030, 0.055, 0.045), Palette.BUTTER)
+	)
+
+
+static func _build_fork_pallet_mesh() -> ArrayMesh:
+	return MeshFactory.get_or_build("special_fork_pallet_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		# Palet kayu + kardus cokelat + ban cadangan di atas garpu forklift!
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.0)), Vector3(0.42, 0.05, 0.56), 0.012, Palette.PINE)
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.16, -0.10)), Vector3(0.32, 0.27, 0.28), 0.02, Palette.GOLD_CRUST)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.298, -0.10)), Vector3(0.07, 0.012, 0.284), Palette.FLOUR_WHITE)
+		b.add_torus(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.03, 0.16, 0.14)), 0.075, 0.135, Palette.RUBBER_DARK)
+	)
+
+
+static func _build_ufo_light_ring_mesh() -> ArrayMesh:
+	return MeshFactory.get_or_build("special_ufo_lights_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		for i: int in 8:
+			var ang: float = TAU * float(i) / 8.0
+			var lp := Vector3(cos(ang) * 0.56, 0.0, sin(ang) * 0.56)
+			var lc: Color = Color("3CE6F2") if (i % 2 == 0) else Color("FF5CAD")
+			b.add_sphere(Transform3D(Basis.IDENTITY, lp), Vector3(0.068, 0.052, 0.068), lc)
 	)
 
 
@@ -739,11 +901,142 @@ static func _build_body_mesh(vid: String) -> ArrayMesh:
 				# Buih ombak putih di sekeliling lambung kapal
 				b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.08, 0.015, 0.34)), Vector3(1.66, 0.016, 0.12), Color("EBF9FA"))
 				b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.84, 0.020, 0.0)), Vector3(0.26, 0.016, 0.48), Color("EBF9FA"))
+			"V13":
+				# Tank Nyasar chibi (hijau zaitun + rantai + turet bulat + meriam disumbat gabus merah!)
+				var olive := Color("5E7A4A")
+				var olive_dark := Color("3F5432")
+				var rot_x := Basis(Vector3.RIGHT, PI * 0.5)
+				for sz: float in [-0.30, 0.30]:
+					b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.145, sz)), Vector3(1.18, 0.28, 0.20), 0.08, Palette.RUBBER_DARK)
+					for wx: float in [-0.38, -0.13, 0.13, 0.38]:
+						b.add_cylinder(Transform3D(rot_x, Vector3(wx, 0.125, sz)), 0.095, 0.095, 0.22, olive_dark, 8)
+						b.add_cylinder(Transform3D(rot_x, Vector3(wx, 0.125, sz)), 0.045, 0.045, 0.235, Palette.STEEL_GRAY, 6)
+				# Lambung tank + fender + lampu depan kuning
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.28, 0.0)), Vector3(1.14, 0.22, 0.62), 0.05, olive)
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.38, 0.0)), Vector3(1.06, 0.08, 0.52), 0.02, olive_dark)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.58, 0.30, 0.18)), 0.052, 0.052, 0.05, Palette.BUTTER, 8)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.58, 0.30, -0.18)), 0.052, 0.052, 0.05, Palette.BUTTER, 8)
+				# Turet gendut + bintang kuning samping
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.54, 0.0)), Vector3(0.62, 0.26, 0.50), 0.08, olive)
+				b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.54, 0.258)), Vector3(0.11, 0.11, 0.018), Palette.ACCENT_GOLD)
+				# Meriam pendek + gabus merah komedi di moncong!
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.46, 0.54, 0.0)), 0.068, 0.058, 0.44, olive_dark, 8)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.69, 0.54, 0.0)), 0.072, 0.082, 0.10, Palette.TENT_BAJA_RED, 8)
+				# Komandan tank chibi berhelm melongok di palka!
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(-0.10, 0.69, 0.0)), 0.14, 0.14, 0.06, olive_dark, 8)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.10, 0.78, 0.02)), Vector3(0.10, 0.095, 0.10), Palette.SKIN_WARM)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.10, 0.83, 0.02)), Vector3(0.115, 0.075, 0.115), olive_dark)
+				b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.05, 0.78, 0.108)), Vector3(0.024, 0.024, 0.016), Palette.DARK_BROWN)
+				b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.14, 0.78, 0.108)), Vector3(0.024, 0.024, 0.016), Palette.DARK_BROWN)
+			"V14":
+				# Buldozer Ngamuk (kuning proyek + rantai hitam + sekop baja lengkung + kabin rangka!)
+				var rot_x := Basis(Vector3.RIGHT, PI * 0.5)
+				for sz: float in [-0.30, 0.30]:
+					b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.06, 0.135, sz)), Vector3(0.98, 0.27, 0.20), 0.08, Palette.RUBBER_DARK)
+					for wx: float in [-0.34, -0.06, 0.22]:
+						b.add_cylinder(Transform3D(rot_x, Vector3(wx, 0.125, sz)), 0.085, 0.085, 0.22, Palette.TRUK_YELLOW, 8)
+				# Bodi kap mesin kuning & strip bahaya hitam
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.04, 0.36, 0.0)), Vector3(0.88, 0.32, 0.54), 0.05, Palette.TRUK_YELLOW)
+				b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.34, 0.32, 0.0)), Vector3(0.18, 0.12, 0.56), Palette.RUBBER_DARK)
+				# Kabin belakang & atap kuning
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.14, 0.68, 0.0)), Vector3(0.46, 0.38, 0.48), 0.04, Palette.RUBBER_DARK)
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.14, 0.90, 0.0)), Vector3(0.54, 0.08, 0.54), 0.025, Palette.TRUK_YELLOW)
+				# Pipa knalpot tegak
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.24, 0.66, 0.20)), 0.036, 0.040, 0.28, Palette.STEEL_GRAY, 8)
+				# Lengan hidrolik + sekop depan baja raksasa melengkung!
+				for sz: float in [-0.28, 0.28]:
+					b.add_box(Transform3D(Basis(Vector3.FORWARD, -0.18), Vector3(0.38, 0.22, sz)), Vector3(0.52, 0.08, 0.07), Palette.TRUK_YELLOW)
+				b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, 0.22), Vector3(0.68, 0.26, 0.0)), Vector3(0.14, 0.48, 0.96), 0.04, Palette.STEEL_GRAY)
+				b.add_box(Transform3D(Basis(Vector3.FORWARD, 0.22), Vector3(0.75, 0.10, 0.0)), Vector3(0.06, 0.08, 0.98), Palette.ACCENT_GOLD)
+			"V15":
+				# Forklift Oleng (oranye safety + pemberat belakang + rangka pelindung + tiang mast!)
+				var orange := Color("EA6A2B")
+				var rot_x := Basis(Vector3.RIGHT, PI * 0.5)
+				for sz: float in [-0.25, 0.25]:
+					b.add_cylinder(Transform3D(rot_x, Vector3(0.20, 0.14, sz)), 0.14, 0.14, 0.09, Palette.RUBBER_DARK, 10)
+					b.add_cylinder(Transform3D(rot_x, Vector3(0.20, 0.14, sz)), 0.07, 0.07, 0.10, Palette.ACCENT_GOLD, 6)
+					b.add_cylinder(Transform3D(rot_x, Vector3(-0.30, 0.11, sz)), 0.11, 0.11, 0.09, Palette.RUBBER_DARK, 8)
+					b.add_cylinder(Transform3D(rot_x, Vector3(-0.30, 0.11, sz)), 0.055, 0.055, 0.10, Palette.ACCENT_GOLD, 6)
+				# Bodi kotak & pemberat belakang bundar
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.08, 0.29, 0.0)), Vector3(0.76, 0.26, 0.48), 0.05, orange)
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.40, 0.36, 0.0)), Vector3(0.26, 0.34, 0.50), 0.08, Palette.RUBBER_DARK)
+				# Rangka pelindung atas (4 tiang + atap jeruji)
+				for sx: float in [-0.28, 0.18]:
+					for sz: float in [-0.20, 0.20]:
+						b.add_box(Transform3D(Basis.IDENTITY, Vector3(sx, 0.62, sz)), Vector3(0.045, 0.48, 0.045), Palette.RUBBER_DARK)
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.05, 0.88, 0.0)), Vector3(0.54, 0.05, 0.48), 0.015, Palette.RUBBER_DARK)
+				# Kursi sopir & kepala sopir berhelm kuning!
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.08, 0.62, 0.0)), Vector3(0.10, 0.095, 0.10), Palette.SKIN_WARM)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.08, 0.67, 0.0)), Vector3(0.115, 0.075, 0.115), Palette.ACCENT_GOLD)
+				# Tiang mast baja depan & garpu L
+				for sz: float in [-0.15, 0.15]:
+					b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.32, 0.54, sz)), Vector3(0.06, 0.88, 0.055), Palette.STEEL_GRAY)
+					b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.56, 0.14, sz)), Vector3(0.46, 0.04, 0.06), Palette.RUBBER_DARK)
+			"V16":
+				# Gerobak Sorong bangunan (bak berlapis + semen + kerucut mini) DIDORONG pekerja proyek chibi!
+				var tray_col := Color("C96B35")
+				var tray_dark := Color("9E4E21")
+				var rot_x := Basis(Vector3.RIGHT, PI * 0.5)
+				# 1. Roda depan gemuk + velg kuning menapak aspal (y=0.0)
+				b.add_cylinder(Transform3D(rot_x, Vector3(0.56, 0.18, 0.0)), 0.18, 0.18, 0.11, Palette.RUBBER_DARK, 12)
+				b.add_cylinder(Transform3D(rot_x, Vector3(0.56, 0.18, 0.0)), 0.09, 0.09, 0.125, Palette.ACCENT_GOLD, 8)
+				# 2. Rangka besi, kaki penyangga terangkat, & gagang kayu dipegang pekerja
+				for sz: float in [-0.19, 0.19]:
+					b.add_box(Transform3D(Basis(Vector3.FORWARD, -0.10), Vector3(0.14, 0.29, sz)), Vector3(0.94, 0.044, 0.044), Palette.STEEL_GRAY)
+					b.add_box(Transform3D(Basis(Vector3.FORWARD, 0.42), Vector3(0.46, 0.24, sz * 0.52)), Vector3(0.04, 0.22, 0.04), Palette.STEEL_GRAY)
+					b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5 - 0.10), Vector3(-0.34, 0.37, sz)), 0.036, 0.036, 0.22, Palette.PINE, 8)
+					b.add_box(Transform3D(Basis(Vector3.FORWARD, 0.18), Vector3(-0.08, 0.20, sz)), Vector3(0.042, 0.21, 0.042), Palette.STEEL_GRAY)
+				# 3. Bak baja 2 tingkat (mangkuk bawah lebih kecil + bibir atas lebar khas gerobak cor!)
+				b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.10), Vector3(0.22, 0.37, 0.0)), Vector3(0.58, 0.16, 0.40), 0.05, tray_dark)
+				b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.10), Vector3(0.22, 0.47, 0.0)), Vector3(0.76, 0.14, 0.50), 0.05, tray_col)
+				b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.32), Vector3(0.56, 0.51, 0.0)), Vector3(0.14, 0.18, 0.44), 0.03, tray_col)
+				# Gundukan cor semen + kerucut mini (ujung runcing ke atas!) + sendok semen
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.20, 0.56, 0.0)), Vector3(0.29, 0.14, 0.21), Palette.STEEL_GRAY)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -0.12), Vector3(0.30, 0.69, 0.06)), 0.022, 0.080, 0.20, Palette.TENT_PECEL_ORANGE, 8)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -0.12), Vector3(0.30, 0.66, 0.06)), 0.048, 0.062, 0.042, Palette.FLOUR_WHITE, 8)
+				b.add_box(Transform3D(Basis(Vector3.FORWARD, -0.45), Vector3(0.02, 0.63, -0.06)), Vector3(0.14, 0.02, 0.08), Palette.CHROME_WARM)
+				# 4. Pekerja Proyek Chibi (helm kuning, rompi oranye reflektif, mendorong gagang!)
+				# Sepatu & kaki langkah mendorong
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.56, 0.045, 0.09)), Vector3(0.15, 0.08, 0.10), 0.025, Palette.RUBBER_DARK)
+				b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(-0.70, 0.045, -0.09)), Vector3(0.15, 0.08, 0.10), 0.025, Palette.RUBBER_DARK)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -0.16), Vector3(-0.58, 0.16, 0.09)), 0.052, 0.048, 0.20, Palette.DENIM_BLUE, 6)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, 0.18), Vector3(-0.68, 0.16, -0.09)), 0.052, 0.048, 0.20, Palette.DENIM_BLUE, 6)
+				# Badan + rompi proyek oranye + garis reflektif kuning
+				b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.16), Vector3(-0.60, 0.37, 0.0)), Vector3(0.22, 0.28, 0.28), 0.06, Palette.TENT_PECEL_ORANGE)
+				b.add_box(Transform3D(Basis(Vector3.FORWARD, -0.16), Vector3(-0.60, 0.35, 0.0)), Vector3(0.23, 0.055, 0.29), Palette.ACCENT_GOLD)
+				# Lengan kiri & kanan memegang kedua gagang gerobak!
+				for sz: float in [-0.17, 0.17]:
+					b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5 - 0.18), Vector3(-0.47, 0.41, sz)), 0.044, 0.040, 0.26, Palette.FLOUR_WHITE, 6)
+					b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.34, 0.38, sz)), Vector3(0.050, 0.048, 0.048), Palette.SKIN_WARM)
+				# Kepala chibi + mata + helm proyek kuning berlidah depan
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.55, 0.61, 0.0)), Vector3(0.135, 0.130, 0.135), Palette.SKIN_WARM)
+				b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.43, 0.60, 0.055)), Vector3(0.02, 0.032, 0.024), Palette.DARK_BROWN)
+				b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.43, 0.60, -0.055)), Vector3(0.02, 0.032, 0.024), Palette.DARK_BROWN)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(-0.56, 0.68, 0.0)), Vector3(0.148, 0.095, 0.148), Palette.ACCENT_GOLD)
+				b.add_rounded_slab(Transform3D(Basis(Vector3.FORWARD, -0.10), Vector3(-0.46, 0.67, 0.0)), Vector3(0.14, 0.028, 0.19), 0.01, Palette.ACCENT_GOLD)
+			"V17":
+				# UFO Nyasar chibi (piring slate metalik + alas ungu neon + alien hijau imut bermata besar!)
+				var ufo_purple := Color("5D48CC")
+				var ufo_slate := Color("6E7C91")
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.06, 0.0)), 0.56, 0.36, 0.14, ufo_purple, 14)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.03, 0.0)), 0.64, 0.44, 0.11, ufo_slate, 14)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.085, 0.0)), 0.46, 0.38, 0.04, ufo_purple, 14)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.14, 0.0)), 0.20, 0.26, 0.06, Color("3CE6F2"), 10)
+				# Alien hijau chibi duduk di kokpit kaca!
+				var alien_g := Color("6CE072")
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.20, 0.0)), Vector3(0.16, 0.18, 0.15), alien_g)
+				# Mata oval hitam lucu menghadap depan-kamera (+X, +Z)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.10, 0.22, 0.08)), Vector3(0.042, 0.065, 0.038), Palette.RUBBER_DARK)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.10, 0.22, -0.08)), Vector3(0.042, 0.065, 0.038), Palette.RUBBER_DARK)
+				# Antena ganda imut
+				for sz: float in [-0.09, 0.09]:
+					b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, sz * 2.5), Vector3(0.0, 0.38, sz)), 0.014, 0.010, 0.16, alien_g, 6)
+					b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.46, sz * 1.45)), Vector3(0.034, 0.034, 0.034), Color("FF70B8"))
 	)
 
 
 static func _build_glass_mesh(vid: String) -> ArrayMesh:
-	if vid in ["V08", "V10", "V11"]:
+	if vid in ["V08", "V10", "V11", "V13", "V14", "V15", "V16"]:
 		return null
 	var key: String = "special_glass_v1_%s" % vid
 	return MeshFactory.get_or_build(key, func(b: MeshFactory.MeshBuilder) -> void:
@@ -753,4 +1046,6 @@ static func _build_glass_mesh(vid: String) -> ArrayMesh:
 			"V12":
 				b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.72, 0.205)), Vector3(0.36, 0.08, 0.02), Palette.GLASS_TINT)
 				b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.195, 0.72, 0.0)), Vector3(0.02, 0.08, 0.28), Palette.GLASS_TINT)
+			"V17":
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.18, 0.0)), Vector3(0.32, 0.28, 0.32), Color(0.38, 0.90, 0.98, 0.40))
 	)

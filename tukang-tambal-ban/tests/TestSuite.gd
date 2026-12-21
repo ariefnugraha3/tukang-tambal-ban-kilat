@@ -185,8 +185,8 @@ func _test_gdd_economy_scaling_and_upgrades() -> void:
 
 	_assert_eq(GameManager.get_upgrade_cost_for_level("wrench_level", 1), 15000, "Wrench Lv1->2 cost = 15000")
 	_assert_eq(GameManager.get_upgrade_cost_for_level("wrench_level", 10), -1, "Wrench Lv10 capped")
-	_assert_eq(GameManager.get_available_vehicles_for_day(1).size(), 2, "Day 1 unlocks V01, V02")
-	_assert_eq(GameManager.get_available_vehicles_for_day(10).size(), 12, "Day 10 unlocks all 12 vehicles (V01..V12)")
+	_assert_eq(GameManager.get_available_vehicles_for_day(1).size(), 3, "Day 1 unlocks V01, V02, V16")
+	_assert_eq(GameManager.get_available_vehicles_for_day(10).size(), 17, "Day 10 unlocks all 17 vehicles (V01..V17)")
 
 
 func _test_visual_3d_meshes_winding_and_budgets() -> void:
@@ -208,11 +208,11 @@ func _test_visual_3d_meshes_winding_and_budgets() -> void:
 		var tris: int = MeshFactory.get_cached_triangle_count("vehicle_body_" + vid)
 		_assert_true(tris > 50 and tris <= 2000, "vehicle body tri budget <= 2000 for " + vid)
 
-	# Verifikasi seluruh kendaraan absurd spesial V08..V12 memiliki <= 2000 segitiga & konfigurasi lengkap
+	# Verifikasi seluruh kendaraan absurd spesial V08..V17 memiliki <= 2000 segitiga & konfigurasi lengkap
 	var special_cfgs: Array[Dictionary] = GameManager.get_all_special_vehicles()
-	_assert_eq(special_cfgs.size(), 5, "Exactly 5 absurd special vehicles registered (V08..V12)")
+	_assert_eq(special_cfgs.size(), 10, "Exactly 10 absurd special vehicles registered (V08..V17)")
 	SpecialVehicle3D.prewarm_all()
-	for sid: String in ["V08", "V09", "V10", "V11", "V12"]:
+	for sid: String in ["V08", "V09", "V10", "V11", "V12", "V13", "V14", "V15", "V16", "V17"]:
 		var scfg: Dictionary = GameManager.get_special_vehicle_config(sid)
 		_assert_true(not scfg.is_empty(), "Special vehicle config exists for " + sid)
 		var s_tris: int = MeshFactory.get_cached_triangle_count("special_body_v1_" + sid)
@@ -317,11 +317,15 @@ func _test_micro_games_mechanics() -> void:
 	_assert_eq(ov._hint_lbl.visible, false, "Special minigames hide instruction subtitle text")
 	_assert_eq(ov._target_badge.visible, false, "Special minigames hide target badge text")
 	for h_i: int in SpecialMinigameOverlay.HELI_TARGET_LOCKS:
+		if ov.current_stage_num != 1:
+			break
 		ov._heli_angle = PI * 0.5 - ov._heli_bolt_angles[h_i]
 		ov._trigger_heli_lock()
 	_assert_eq(ov.minigame_kind, "heli_balance", "V09 stage 2 is heli_balance")
 	for b_i: int in SpecialMinigameOverlay.ALT_TARGET_STROKES:
-		ov._on_alt_button_pressed(b_i % 2 == 0)
+		if ov_done[0] == "V09":
+			break
+		ov._on_alt_button_pressed(ov._alt_expect_left)
 	_assert_eq(ov_done[0], "V09", "V09 completes both minigames")
 
 	# 3. V10 Drone COD: 1/2 drone_tape (3 lakban) -> 2/2 drone_cod (timing pita lakban)
@@ -354,6 +358,8 @@ func _test_micro_games_mechanics() -> void:
 	ov_done[0] = ""
 	ov.setup(GameManager.get_vehicle_config("V12"))
 	for l_i: int in SpecialMinigameOverlay.SHIP_TARGET_PLUGS:
+		if ov.current_stage_num != 1:
+			break
 		ov._plug_ship_leak(l_i)
 	_assert_eq(ov.minigame_kind, "ship_bail", "V12 stage 2 is ship_bail")
 	_assert_eq(ov._action_row.visible, false, "V12 ship_bail hides bottom buttons")
@@ -362,6 +368,81 @@ func _test_micro_games_mechanics() -> void:
 			break
 		ov._handle_ship_bail_tap(Vector2(370.0, 200.0))
 	_assert_eq(ov_done[0], "V12", "V12 completes both minigames via direct pump taps")
+
+	# 6. V13 Tank: 1/2 tank_belt (drag-snap rantai) -> 2/2 tank_cork (tarik gabus kanan)
+	ov_done[0] = ""
+	ov.setup(GameManager.get_vehicle_config("V13"))
+	for _tb_i: int in 2:
+		if ov.current_stage_num != 1:
+			break
+		ov._snap_belt_link(_tb_i)
+	_assert_eq(ov.minigame_kind, "tank_cork", "V13 stage 2 is tank_cork")
+	ov._pop_tank_cork()
+	_assert_eq(ov_done[0], "V13", "V13 completes both unique minigames")
+
+	# 7. V14 Buldozer: 1/2 dozer_mud (gosok lumpur) -> 2/2 dozer_rocks (lempar batu)
+	ov_done[0] = ""
+	ov.setup(GameManager.get_vehicle_config("V14"))
+	for _dm_i: int in 5:
+		if ov.current_stage_num != 1:
+			break
+		ov._mud_cleaned[_dm_i] = true
+	ov._scrub_mud_at(Vector2(-999.0, -999.0))
+	_assert_eq(ov.minigame_kind, "dozer_rocks", "V14 stage 2 is dozer_rocks")
+	for _dr_i: int in 3:
+		if ov_done[0] == "V14":
+			break
+		ov._flick_rock(_dr_i, Vector2(0.0, -1.0))
+	_assert_eq(ov_done[0], "V14", "V14 completes both unique minigames")
+
+	# 8. V15 Forklift: 1/2 fork_stack (jatuhkan kardus) -> 2/2 fork_crank (putar roda kerek)
+	ov_done[0] = ""
+	ov.setup(GameManager.get_vehicle_config("V15"))
+	for _fs_i: int in 2:
+		if ov.current_stage_num != 1:
+			break
+		ov._stack_crate_x = 0.0
+		ov._handle_fork_stack_tap()
+	_assert_eq(ov.minigame_kind, "fork_crank", "V15 stage 2 is fork_crank")
+	ov._crank_pct = 1.0
+	ov._advance_stage()
+	_assert_eq(ov_done[0], "V15", "V15 completes both unique minigames")
+
+	# 9. V16 Gerobak Sorong: 1/2 barrow_nails (cabut paku atas) -> 2/2 barrow_toss (ketapel karung semen)
+	ov_done[0] = ""
+	ov.setup(GameManager.get_vehicle_config("V16"))
+	for _bn_i: int in 3:
+		if ov.current_stage_num != 1:
+			break
+		ov._pop_nail(_bn_i)
+	_assert_eq(ov.minigame_kind, "barrow_toss", "V16 stage 2 is barrow_toss")
+	for _bt_i: int in 2:
+		if ov_done[0] == "V16":
+			break
+		ov._toss_tray_x = 0.0
+		ov._toss_aim_vec = Vector2(0.0, 0.72)
+		ov._launch_cement_sack()
+	_assert_eq(ov_done[0], "V16", "V16 completes both unique minigames")
+
+	# 10. V17 UFO: 1/2 ufo_wires (sambung kabel neon) -> 2/2 ufo_simon (ikuti pola cahaya alien)
+	ov_done[0] = ""
+	ov.setup(GameManager.get_vehicle_config("V17"))
+	for _uw_i: int in 2:
+		if ov.current_stage_num != 1:
+			break
+		ov._snap_wire(_uw_i)
+	_assert_eq(ov.minigame_kind, "ufo_simon", "V17 stage 2 is ufo_simon")
+	ov._simon_demo_active = false
+	for _us_i: int in 3:
+		if ov_done[0] == "V17":
+			break
+		var want_i: int = ov._simon_seq[ov._simon_input_idx]
+		ov._simon_input_idx += 1
+		if ov._simon_input_idx >= 3:
+			ov._advance_stage()
+		else:
+			_assert_true(want_i >= 0 and want_i <= 2, "V17 simon step valid")
+	_assert_eq(ov_done[0], "V17", "V17 completes both unique minigames")
 
 	# Uji seluruh upgrade peralatan (wrench, patch, compressor) ikut berdampak pada kendaraan spesial!
 	var prev_upg: Dictionary = SaveManager.get_state().get("upgrades", {}).duplicate(true)
@@ -542,7 +623,7 @@ func _test_main_scene_gameplay_modals_back_and_orphans() -> void:
 	for _d: int in 9:
 		GameManager.advance_to_next_day()
 	_assert_eq(GameManager.get_current_day(), 10, "Progressed cleanly to Day 10")
-	_assert_eq(GameManager.get_available_vehicles_for_day(GameManager.get_current_day()).size(), 12, "All 12 vehicles active at Day 10")
+	_assert_eq(GameManager.get_available_vehicles_for_day(GameManager.get_current_day()).size(), 17, "All 17 vehicles active at Day 10")
 
 	# Regresi: bangkrut di Hari 10 -> tutup bengkel -> bar kesabaran tersembunyi -> toko pasca-shift ->
 	# tombol Menu Utama / Back tidak membekukan layar di HUD mati, dan tombol Mulai Hari Berikutnya aktif penuh!
@@ -809,6 +890,28 @@ func _test_main_scene_gameplay_modals_back_and_orphans() -> void:
 
 	main_inst.ui.debug_spawn_requested.emit("V04", 3)
 	_assert_eq(main_inst.ui.stage_3.visible, true, "Debug jumps regular V04 straight to Stage 3 pump")
+
+	# Uji 5 kendaraan spesial baru V13..V17 (mesh <= 2000 tris, antrean, debug jump tahap 1/2 & 2/2, translasi EN)
+	for nvid: String in ["V13", "V14", "V15", "V16", "V17"]:
+		_assert_true(GameManager.is_special_vehicle(nvid), nvid + " recognized as special vehicle")
+		var ncfg: Dictionary = GameManager.get_special_vehicle_config(nvid)
+		_assert_true(not ncfg.is_empty(), nvid + " has special config")
+		main_inst.ui.debug_spawn_requested.emit(nvid, 1)
+		_assert_eq(main_inst._queue[0].vehicle_id, nvid, nvid + " spawns in queue slot 0")
+		_assert_eq(main_inst.ui.special_overlay.visible, true, nvid + " opens special overlay stage 1/2")
+		_assert_eq(main_inst.ui.special_overlay.current_stage_num, 1, nvid + " starts at stage 1/2")
+		_assert_eq(main_inst.ui.special_overlay.minigame_kind, str(ncfg["minigame_1"]), nvid + " binds stage 1 minigame")
+		main_inst.ui.debug_spawn_requested.emit(nvid, 2)
+		_assert_eq(main_inst.ui.special_overlay.current_stage_num, 2, nvid + " jumps to stage 2/2")
+		_assert_eq(main_inst.ui.special_overlay.minigame_kind, str(ncfg["minigame_2"]), nvid + " binds stage 2 minigame")
+		var b_key: String = "special_body_v1_%s" % nvid
+		_assert_true(MeshFactory._tri_counts.has(b_key), nvid + " body mesh built")
+		if MeshFactory._tri_counts.has(b_key):
+			_assert_true(int(MeshFactory._tri_counts[b_key]) <= 2000, nvid + " body mesh <= 2000 tris")
+	for mk2: String in MeshFactory._tri_counts.keys():
+		if mk2.begins_with("swb_") or mk2.begins_with("special_"):
+			_assert_true(int(MeshFactory._tri_counts[mk2]) <= 2000, "Special mesh <= 2000 tris: " + mk2)
+
 	main_inst.ui.debug_reset_normal_requested.emit()
 	_assert_eq(main_inst._debug_infinite_time, false, "Reset Normal turns off infinite time")
 	_assert_true(main_inst._spawn_timer <= 1.0, "Reset Normal restores spawner timer")
@@ -824,6 +927,9 @@ func _test_main_scene_gameplay_modals_back_and_orphans() -> void:
 	_assert_eq(GameManager.format_rp(15000), "Rp 15,000", "Currency uses comma separator in English")
 	_assert_eq(ws._closed_sign_lbl.text, "CLOSED", "3D rolling door sign switches to CLOSED in English")
 	_assert_eq(Loc.special_title("V08", 1, "FALLBACK"), "STRAY TRAIN!", "Special vehicle V08 title translates")
+	_assert_eq(Loc.special_title("V13", 1, "FALLBACK"), "BROKEN TRACK!", "Special vehicle V13 title translates")
+	_assert_eq(Loc.special_title("V17", 2, "FALLBACK"), "UFO SIGNAL!", "Special vehicle V17 title translates")
+	_assert_eq(Loc.vehicle_name("V16", "FALLBACK"), "Turbo Wheelbarrow", "Special vehicle V16 name translates")
 	_assert_eq(Loc.upgrade_name("wrench_level", "FALLBACK"), "Electric Wrench", "Upgrade name translates")
 	main_inst.ui.open_shop(false)
 	_assert_eq(main_inst.ui.shop_tabs.get_tab_title(0), "Tools", "Shop tab 0 translates to Tools")

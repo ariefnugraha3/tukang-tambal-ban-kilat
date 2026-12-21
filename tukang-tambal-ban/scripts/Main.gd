@@ -699,7 +699,7 @@ func _on_interstitial_closed() -> void:
 	ui.open_shop(true)
 
 
-# --- Special Absurd Vehicle 2-Stage Callbacks (V08..V12 dalam antrean biasa) ---
+# --- Special Absurd Vehicle 2-Stage Callbacks (V08..V17 dalam antrean biasa) ---
 
 func _on_special_substage_completed(_vid: String, stage_num: int) -> void:
 	var v: Vehicle3D = _queue[0]
@@ -710,7 +710,7 @@ func _on_special_substage_completed(_vid: String, stage_num: int) -> void:
 	if v.vehicle_id == "V12":
 		v.set_water_leak_visible(false)
 	workshop.trigger_mechanic_patch_slam(true)
-	workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP if v.vehicle_id in ["V11", "V12"] else WorkshopScene3D.MechanicStage.PATCH, v.vehicle_id)
+	workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP if v.vehicle_id in ["V11", "V12", "V14", "V15", "V17"] else WorkshopScene3D.MechanicStage.PATCH, v.vehicle_id)
 	ui.spawn_floating_text(Loc.t("fb_stage1_done"), v.get_label_world_pos(), workshop.camera_rig.camera, Palette.UI_EMERALD)
 
 
@@ -776,7 +776,7 @@ func _on_debug_spawn_requested(vehicle_id: String, start_stage: int) -> void:
 			v.is_working_stage = 2
 			if vehicle_id == "V12":
 				v.set_water_leak_visible(false)
-			workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP if vehicle_id in ["V11", "V12"] else WorkshopScene3D.MechanicStage.PATCH, vehicle_id)
+			workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PUMP if vehicle_id in ["V11", "V12", "V14", "V15", "V17"] else WorkshopScene3D.MechanicStage.PATCH, vehicle_id)
 			ui.special_overlay.debug_jump_to_stage(2)
 	else:
 		if start_stage == 1:

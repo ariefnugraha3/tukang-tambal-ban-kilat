@@ -95,6 +95,50 @@ var _ship_leak_plugged: Array[bool] = [false, false, false]
 var _ship_bail_pct: float = 0.0
 var _ship_bail_tap_gain: float = SHIP_BAIL_TAP_GAIN
 
+# --- V13..V17 UNIQUE MECHANICS STATE ---
+var _ext_drag_pos: Vector2 = Vector2.ZERO
+var _ext_drag_start: Vector2 = Vector2.ZERO
+# tank_belt
+var _belt_placed: Array[bool] = [false, false]
+var _belt_drag_idx: int = -1
+# tank_cork
+var _cork_pull: float = 0.0
+var _cork_dragging: bool = false
+var _cork_popped: bool = false
+# dozer_mud
+var _mud_cleaned: Array[bool] = [false, false, false, false, false]
+var _mud_scrubbing: bool = false
+# dozer_rocks
+var _rocks_gone: Array[bool] = [false, false, false]
+var _rock_drag_idx: int = -1
+# fork_stack
+var _stack_count: int = 0
+var _stack_crate_x: float = 0.0
+var _stack_dir: float = 1.0
+# fork_crank
+var _crank_pct: float = 0.0
+var _crank_angle: float = 0.0
+var _crank_dragging: bool = false
+var _crank_prev_ang: float = 0.0
+# barrow_nails
+var _nails_pull: Array[float] = [0.0, 0.0, 0.0]
+var _nails_popped: Array[bool] = [false, false, false]
+var _nail_drag_idx: int = -1
+# barrow_toss
+var _toss_hits: int = 0
+var _toss_tray_x: float = 0.0
+var _toss_aiming: bool = false
+var _toss_aim_vec: Vector2 = Vector2.ZERO
+# ufo_wires
+var _wires_done: Array[bool] = [false, false]
+var _wire_drag_idx: int = -1
+# ufo_simon
+var _simon_seq: Array[int] = [0, 1, 2]
+var _simon_play_idx: int = 0
+var _simon_play_timer: float = 0.0
+var _simon_demo_active: bool = false
+var _simon_input_idx: int = 0
+
 
 func _ready() -> void:
 	theme = Palette.ui_theme()
@@ -425,6 +469,56 @@ func _enter_substage(stage_num: int) -> void:
 			if special_workbench_3d != null:
 				special_workbench_3d.set_ship_bail_state(0.0, false)
 			_update_progress(0, 100)
+		"tank_belt":
+			_belt_placed = [false, false]
+			_belt_drag_idx = -1
+			_update_progress(0, 2)
+		"tank_cork":
+			_cork_pull = 0.0
+			_cork_dragging = false
+			_cork_popped = false
+			_update_progress(0, 100)
+		"dozer_mud":
+			_mud_cleaned = [false, false, false, false, false]
+			_mud_scrubbing = false
+			_update_progress(0, 5)
+		"dozer_rocks":
+			_rocks_gone = [false, false, false]
+			_rock_drag_idx = -1
+			_update_progress(0, 3)
+		"fork_stack":
+			_stack_count = 0
+			_stack_crate_x = -0.32
+			_stack_dir = 1.0
+			if _ext() != null:
+				_ext().call("set_stack_state", _stack_crate_x, 0)
+			_update_progress(0, 2)
+		"fork_crank":
+			_crank_pct = 0.0
+			_crank_angle = 0.0
+			_crank_dragging = false
+			_update_progress(0, 100)
+		"barrow_nails":
+			_nails_pull = [0.0, 0.0, 0.0]
+			_nails_popped = [false, false, false]
+			_nail_drag_idx = -1
+			_update_progress(0, 3)
+		"barrow_toss":
+			_toss_hits = 0
+			_toss_tray_x = 0.0
+			_toss_aiming = false
+			_toss_aim_vec = Vector2.ZERO
+			_update_progress(0, 2)
+		"ufo_wires":
+			_wires_done = [false, false]
+			_wire_drag_idx = -1
+			_update_progress(0, 2)
+		"ufo_simon":
+			_simon_seq = [_rng.randi_range(0, 2), _rng.randi_range(0, 2), _rng.randi_range(0, 2)]
+			if _simon_seq[0] == _simon_seq[1] and _simon_seq[1] == _simon_seq[2]:
+				_simon_seq[2] = (_simon_seq[2] + 1) % 3
+			_start_simon_demo()
+			_update_progress(0, 3)
 	_update_target_badge()
 
 
@@ -443,6 +537,14 @@ func reset_hold_state() -> void:
 	_center_hold_active = false
 	_center_hold_elapsed = 0.0
 	_throttle_dragging = false
+	_belt_drag_idx = -1
+	_cork_dragging = false
+	_mud_scrubbing = false
+	_rock_drag_idx = -1
+	_crank_dragging = false
+	_nail_drag_idx = -1
+	_toss_aiming = false
+	_wire_drag_idx = -1
 
 
 func is_running() -> bool:
@@ -468,7 +570,7 @@ func _notification(what: int) -> void:
 
 
 func _update_progress(cur: int, total: int) -> void:
-	if minigame_kind in ["plane_launch", "ship_bail"]:
+	if minigame_kind in ["plane_launch", "ship_bail", "tank_cork", "fork_crank"]:
 		_progress_lbl.text = "%d%%" % cur
 	else:
 		_progress_lbl.text = "%d / %d" % [cur, total]
@@ -563,6 +665,36 @@ func _process(delta: float) -> void:
 		"ship_bail":
 			if special_workbench_3d != null:
 				special_workbench_3d.set_ship_bail_state(_ship_bail_pct, false)
+		"fork_stack":
+			var spd_fs: float = 0.72 + float(_stack_count) * 0.24
+			_stack_crate_x += _stack_dir * spd_fs * delta
+			if _stack_crate_x >= 0.36:
+				_stack_crate_x = 0.36
+				_stack_dir = -1.0
+			elif _stack_crate_x <= -0.36:
+				_stack_crate_x = -0.36
+				_stack_dir = 1.0
+			if _ext() != null:
+				_ext().call("set_stack_state", _stack_crate_x, _stack_count)
+		"barrow_toss":
+			if _toss_hits >= 1:
+				_toss_tray_x = sin(_anim_t * 1.9) * 0.20
+			if _ext() != null:
+				_ext().call("set_toss_state", _toss_tray_x, _toss_aiming, _toss_aim_vec)
+		"ufo_simon":
+			if _simon_demo_active:
+				_simon_play_timer -= delta
+				if _simon_play_timer <= 0.0:
+					if _simon_play_idx < _simon_seq.size():
+						var pad_i: int = _simon_seq[_simon_play_idx]
+						if _ext() != null:
+							_ext().call("trigger_simon_flash", pad_i, 0.26)
+						if AudioManager != null:
+							AudioManager.play_sfx("wrench_tap", 0.90 + float(pad_i) * 0.28, -3.0)
+						_simon_play_idx += 1
+						_simon_play_timer = 0.38
+					else:
+						_simon_demo_active = false
 	_update_target_badge()
 
 
@@ -618,6 +750,10 @@ func _on_hit_layer_gui_input(event: InputEvent) -> void:
 			_hit_layer.accept_event()
 		return
 
+	if minigame_kind in ["tank_belt", "tank_cork", "dozer_mud", "dozer_rocks", "fork_crank", "barrow_nails", "barrow_toss", "ufo_wires"]:
+		_route_ext_pointer_event(event)
+		return
+
 	if _freeze_t > 0.0:
 		return
 	var tap_pos := Vector2(-1.0, -1.0)
@@ -646,6 +782,10 @@ func _on_hit_layer_gui_input(event: InputEvent) -> void:
 			_handle_ship_tap(tap_pos)
 		"ship_bail":
 			_handle_ship_bail_tap(tap_pos)
+		"fork_stack":
+			_handle_fork_stack_tap()
+		"ufo_simon":
+			_handle_ufo_simon_tap(tap_pos)
 
 
 func _begin_throttle_drag(pos: Vector2) -> void:
@@ -923,7 +1063,7 @@ func _handle_drone_tap(pos: Vector2) -> void:
 		if pos.distance_to(_drone_crack_screen_pos(i)) <= 66.0:
 			_fix_drone_crack(i)
 			return
-	_register_mistake("MELESET!")
+	_register_mistake(Loc.t("fb_miss"))
 
 
 func _fix_drone_crack(idx: int) -> void:
@@ -988,3 +1128,413 @@ func _plug_ship_leak(idx: int) -> void:
 	_update_progress(_ship_plugs, SHIP_TARGET_PLUGS)
 	if _ship_plugs >= SHIP_TARGET_PLUGS:
 		_advance_stage()
+
+
+# =============================================================================
+# V13..V17 UNIQUE TOUCH / DRAG / SWIPE / SCRUB / SPIN / SLINGSHOT / MEMORY
+# =============================================================================
+
+func _ext() -> Node3D:
+	return special_workbench_3d.ext if special_workbench_3d != null else null
+
+
+func _screen_to_wb_xz(pos: Vector2) -> Vector2:
+	var w: float = maxf(10.0, size.x)
+	var h: float = maxf(10.0, size.y)
+	return Vector2(lerpf(-0.56, 0.56, clampf(pos.x / w, 0.0, 1.0)), lerpf(-0.28, 0.32, clampf(pos.y / h, 0.0, 1.0)))
+
+
+func _route_ext_pointer_event(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var st: InputEventScreenTouch = event as InputEventScreenTouch
+		if st.pressed:
+			_ext_pointer_down(st.position)
+		else:
+			_ext_pointer_up(st.position)
+		_hit_layer.accept_event()
+	elif event is InputEventScreenDrag:
+		_ext_pointer_move((event as InputEventScreenDrag).position)
+		_hit_layer.accept_event()
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_ext_pointer_down(mb.position)
+			else:
+				_ext_pointer_up(mb.position)
+			_hit_layer.accept_event()
+	elif event is InputEventMouseMotion:
+		_ext_pointer_move((event as InputEventMouseMotion).position)
+
+
+func _ext_pointer_down(pos: Vector2) -> void:
+	if _freeze_t > 0.0 or _ext() == null:
+		return
+	_ext_drag_pos = pos
+	_ext_drag_start = pos
+	match minigame_kind:
+		"tank_belt":
+			for i: int in 2:
+				if _belt_placed[i]:
+					continue
+				var lp: Vector2 = _map_vp_pos(_ext().call("get_belt_link_screen_pos", i) as Vector2)
+				if pos.distance_to(lp) <= 88.0:
+					_belt_drag_idx = i
+					return
+		"tank_cork":
+			var cp: Vector2 = _map_vp_pos(_ext().call("get_cork_screen_pos") as Vector2)
+			if pos.distance_to(cp) <= 135.0 or pos.x >= size.x * 0.42:
+				_cork_dragging = true
+		"dozer_mud":
+			_mud_scrubbing = true
+			_scrub_mud_at(pos)
+		"dozer_rocks":
+			for i: int in 3:
+				if _rocks_gone[i]:
+					continue
+				var rp: Vector2 = _map_vp_pos(_ext().call("get_rock_screen_pos", i) as Vector2)
+				if pos.distance_to(rp) <= 86.0:
+					_rock_drag_idx = i
+					return
+		"fork_crank":
+			var ctr: Vector2 = _map_vp_pos(_ext().call("get_crank_center_screen_pos") as Vector2)
+			if pos.distance_to(ctr) <= 165.0 or pos.x >= size.x * 0.42:
+				_crank_dragging = true
+				_crank_prev_ang = (pos - ctr).angle()
+		"barrow_nails":
+			for i: int in 3:
+				if _nails_popped[i]:
+					continue
+				var np: Vector2 = _map_vp_pos(_ext().call("get_nail_screen_pos", i) as Vector2)
+				if pos.distance_to(np) <= 82.0:
+					_nail_drag_idx = i
+					return
+		"barrow_toss":
+			_toss_aiming = true
+			_toss_aim_vec = Vector2.ZERO
+		"ufo_wires":
+			for i: int in 2:
+				if _wires_done[i]:
+					continue
+				var lp: Vector2 = _map_vp_pos(_ext().call("get_wire_left_screen_pos", i) as Vector2)
+				if pos.distance_to(lp) <= 88.0:
+					_wire_drag_idx = i
+					return
+
+
+func _ext_pointer_move(pos: Vector2) -> void:
+	if _freeze_t > 0.0 or _ext() == null:
+		return
+	var comp_mult: float = GameManager.get_compressor_rate_multiplier() if GameManager != null else 1.0
+	_ext_drag_pos = pos
+	match minigame_kind:
+		"tank_belt":
+			if _belt_drag_idx >= 0:
+				_ext().call("set_belt_state", _belt_placed, _belt_drag_idx, _screen_to_wb_xz(pos))
+		"tank_cork":
+			if _cork_dragging and not _cork_popped:
+				var dx: float = maxf(0.0, pos.x - _ext_drag_start.x)
+				_cork_pull = clampf((dx / 110.0) * comp_mult, 0.0, 1.0)
+				_ext().call("set_cork_pull", _cork_pull, false)
+				_update_progress(int(round(_cork_pull * 100.0)), 100)
+				if _cork_pull >= 0.99:
+					_pop_tank_cork()
+		"dozer_mud":
+			if _mud_scrubbing:
+				_scrub_mud_at(pos)
+		"dozer_rocks":
+			if _rock_drag_idx >= 0:
+				var dv: Vector2 = pos - _ext_drag_start
+				if dv.length() >= 42.0:
+					var r_idx: int = _rock_drag_idx
+					_rock_drag_idx = -1
+					_flick_rock(r_idx, dv)
+		"fork_crank":
+			if _crank_dragging:
+				var ctr: Vector2 = _map_vp_pos(_ext().call("get_crank_center_screen_pos") as Vector2)
+				var v: Vector2 = pos - ctr
+				if v.length() >= 18.0:
+					var cur_a: float = v.angle()
+					var raw_da: float = angle_difference(_crank_prev_ang, cur_a)
+					var da: float = absf(raw_da)
+					_crank_prev_ang = cur_a
+					_crank_angle -= raw_da
+					_crank_pct = minf(1.0, _crank_pct + (da / (TAU * 1.15)) * comp_mult)
+					_ext().call("set_crank_state", _crank_pct, _crank_angle)
+					_update_progress(int(round(_crank_pct * 100.0)), 100)
+					if _crank_pct >= 1.0:
+						_crank_dragging = false
+						if AudioManager != null:
+							AudioManager.play_sfx("pump_tick", 1.2)
+						_show_feedback(Loc.t("fb_wind"), Palette.UI_EMERALD_DARK)
+						_advance_stage()
+		"barrow_nails":
+			if _nail_drag_idx >= 0:
+				var dy_up: float = maxf(0.0, _ext_drag_start.y - pos.y)
+				var p_val: float = clampf((dy_up / 75.0) * comp_mult, 0.0, 1.0)
+				_nails_pull[_nail_drag_idx] = p_val
+				_ext().call("set_nail_pull", _nail_drag_idx, p_val, false)
+				if p_val >= 0.99:
+					var n_i: int = _nail_drag_idx
+					_nail_drag_idx = -1
+					_pop_nail(n_i)
+		"barrow_toss":
+			if _toss_aiming:
+				var pull: Vector2 = pos - _ext_drag_start
+				_toss_aim_vec = Vector2(clampf(pull.x / 110.0, -1.0, 1.0), clampf(pull.y / 110.0, 0.0, 1.0))
+				_ext().call("set_toss_state", _toss_tray_x, true, _toss_aim_vec)
+		"ufo_wires":
+			if _wire_drag_idx >= 0:
+				_ext().call("set_wires_state", _wires_done, _wire_drag_idx, _screen_to_wb_xz(pos))
+
+
+func _ext_pointer_up(pos: Vector2) -> void:
+	if _ext() == null:
+		reset_hold_state()
+		return
+	var patch_mult: float = GameManager.get_patch_zone_multiplier() if GameManager != null else 1.0
+	match minigame_kind:
+		"tank_belt":
+			if _belt_drag_idx >= 0:
+				var sp: Vector2 = _map_vp_pos(_ext().call("get_belt_slot_screen_pos", _belt_drag_idx) as Vector2)
+				if pos.distance_to(sp) <= 92.0 * patch_mult:
+					_snap_belt_link(_belt_drag_idx)
+				else:
+					_ext().call("set_belt_state", _belt_placed, -1, Vector2.ZERO)
+				_belt_drag_idx = -1
+		"tank_cork":
+			_cork_dragging = false
+			if not _cork_popped and _cork_pull < 0.99:
+				_cork_pull = 0.0
+				_ext().call("set_cork_pull", 0.0, false)
+				_update_progress(0, 100)
+		"dozer_mud":
+			_mud_scrubbing = false
+		"dozer_rocks":
+			_rock_drag_idx = -1
+		"fork_crank":
+			_crank_dragging = false
+		"barrow_nails":
+			if _nail_drag_idx >= 0 and not _nails_popped[_nail_drag_idx]:
+				_nails_pull[_nail_drag_idx] = 0.0
+				_ext().call("set_nail_pull", _nail_drag_idx, 0.0, false)
+			_nail_drag_idx = -1
+		"barrow_toss":
+			if _toss_aiming:
+				_toss_aiming = false
+				if _toss_aim_vec.y >= 0.22:
+					_launch_cement_sack()
+				else:
+					_ext().call("set_toss_state", _toss_tray_x, false, Vector2.ZERO)
+		"ufo_wires":
+			if _wire_drag_idx >= 0:
+				var rp: Vector2 = _map_vp_pos(_ext().call("get_wire_right_screen_pos", _wire_drag_idx) as Vector2)
+				if pos.distance_to(rp) <= 88.0 * patch_mult:
+					_snap_wire(_wire_drag_idx)
+				else:
+					_ext().call("set_wires_state", _wires_done, -1, Vector2.ZERO)
+				_wire_drag_idx = -1
+
+
+func _snap_belt_link(i: int) -> void:
+	_belt_placed[i] = true
+	if _ext() != null:
+		_ext().call("trigger_belt_snap", i)
+	if _roll_double_action():
+		for j: int in 2:
+			_belt_placed[j] = true
+	if _ext() != null:
+		_ext().call("set_belt_state", _belt_placed, -1, Vector2.ZERO)
+	var cnt: int = int(_belt_placed[0]) + int(_belt_placed[1])
+	_update_progress(cnt, 2)
+	if AudioManager != null:
+		AudioManager.play_sfx("metal_clang", 1.0 + float(cnt) * 0.14)
+	_show_feedback(Loc.t("fb_snap"), Palette.UI_EMERALD_DARK)
+	if cnt >= 2:
+		_advance_stage()
+
+
+func _pop_tank_cork() -> void:
+	_cork_popped = true
+	_cork_dragging = false
+	if _ext() != null:
+		_ext().call("set_cork_pull", 1.0, true)
+	if AudioManager != null:
+		AudioManager.play_sfx("tire_pop", 0.92)
+	_show_feedback(Loc.t("fb_cork_pop"), Palette.ACCENT_GOLD)
+	_advance_stage()
+
+
+func _scrub_mud_at(pos: Vector2) -> void:
+	var comp_mult: float = GameManager.get_compressor_rate_multiplier() if GameManager != null else 1.0
+	var rad: float = 64.0 * comp_mult
+	var any_new: bool = false
+	for i: int in 5:
+		if _mud_cleaned[i]:
+			continue
+		var mp: Vector2 = _map_vp_pos(_ext().call("get_mud_screen_pos", i) as Vector2)
+		if pos.distance_to(mp) <= rad:
+			_mud_cleaned[i] = true
+			any_new = true
+			if _roll_double_action():
+				for j: int in 5:
+					if not _mud_cleaned[j]:
+						_mud_cleaned[j] = true
+						break
+	if _ext() != null:
+		_ext().call("set_mud_state", _mud_cleaned, true, _screen_to_wb_xz(pos))
+	var cnt: int = 0
+	for c: bool in _mud_cleaned:
+		if c:
+			cnt += 1
+	_update_progress(cnt, 5)
+	if any_new:
+		if AudioManager != null:
+			AudioManager.play_sfx("tape_slap", 1.0 + float(cnt) * 0.08, -4.0)
+		_show_feedback(Loc.t("fb_clean"), Palette.UI_EMERALD_DARK)
+	if cnt >= 5:
+		_advance_stage()
+
+
+func _flick_rock(i: int, dir_2d: Vector2) -> void:
+	if _rocks_gone[i]:
+		return
+	_rocks_gone[i] = true
+	if _ext() != null:
+		_ext().call("trigger_rock_flick", i, dir_2d)
+	if _roll_double_action():
+		for j: int in 3:
+			if not _rocks_gone[j]:
+				_rocks_gone[j] = true
+				if _ext() != null:
+					_ext().call("trigger_rock_flick", j, Vector2(1.0 if j == 2 else -1.0, -1.0))
+				break
+	var cnt: int = 0
+	for g: bool in _rocks_gone:
+		if g:
+			cnt += 1
+	_update_progress(cnt, 3)
+	if AudioManager != null:
+		AudioManager.play_sfx("metal_clang", 0.95 + float(cnt) * 0.14)
+	_show_feedback(Loc.t("fb_yeet"), Palette.UI_EMERALD_DARK)
+	if cnt >= 3:
+		_advance_stage()
+
+
+func _handle_fork_stack_tap() -> void:
+	var patch_mult: float = GameManager.get_patch_zone_multiplier() if GameManager != null else 1.0
+	var tol: float = clampf(0.145 * patch_mult, 0.145, 0.25)
+	if absf(_stack_crate_x) <= tol:
+		_stack_count += 1
+		if _ext() != null:
+			_ext().call("trigger_stack_drop", _stack_crate_x, true)
+			_ext().call("set_stack_state", _stack_crate_x, _stack_count)
+		_update_progress(_stack_count, 2)
+		if AudioManager != null:
+			AudioManager.play_sfx("patch_good", 0.95 + float(_stack_count) * 0.15)
+		_show_feedback(Loc.t("fb_stacked"), Palette.UI_EMERALD_DARK)
+		if _stack_count >= 2:
+			_advance_stage()
+	else:
+		if _ext() != null:
+			_ext().call("trigger_stack_drop", _stack_crate_x, false)
+		_register_mistake(Loc.t("fb_miss"))
+
+
+func _pop_nail(i: int) -> void:
+	_nails_popped[i] = true
+	if _ext() != null:
+		_ext().call("set_nail_pull", i, 1.0, true)
+	if _roll_double_action():
+		for j: int in 3:
+			if not _nails_popped[j]:
+				_nails_popped[j] = true
+				if _ext() != null:
+					_ext().call("set_nail_pull", j, 1.0, true)
+				break
+	var cnt: int = 0
+	for p: bool in _nails_popped:
+		if p:
+			cnt += 1
+	_update_progress(cnt, 3)
+	if AudioManager != null:
+		AudioManager.play_sfx("wrench_tap", 1.05 + float(cnt) * 0.15)
+	_show_feedback(Loc.t("fb_yank"), Palette.UI_EMERALD_DARK)
+	if cnt >= 3:
+		_advance_stage()
+
+
+func _launch_cement_sack() -> void:
+	var patch_mult: float = GameManager.get_patch_zone_multiplier() if GameManager != null else 1.0
+	var tx: float = clampf(-_toss_aim_vec.x * 0.56, -0.44, 0.44)
+	var tz: float = lerpf(0.04, -0.26, clampf(_toss_aim_vec.y, 0.0, 1.0))
+	var hit: bool = absf(tx - _toss_tray_x) <= 0.24 * patch_mult and tz <= -0.02
+	if _ext() != null:
+		_ext().call("trigger_toss_launch", Vector2(tx, tz), hit)
+	if hit:
+		var gained: int = 2 if (_toss_hits == 0 and _roll_double_action()) else 1
+		_toss_hits = mini(2, _toss_hits + gained)
+		_update_progress(_toss_hits, 2)
+		if AudioManager != null:
+			AudioManager.play_sfx("water_plug", 1.0 + float(_toss_hits) * 0.15)
+		_show_feedback(Loc.t("fb_goal"), Palette.ACCENT_GOLD)
+		if _toss_hits >= 2:
+			_advance_stage()
+	else:
+		_register_mistake(Loc.t("fb_miss"))
+
+
+func _snap_wire(i: int) -> void:
+	_wires_done[i] = true
+	if _ext() != null:
+		_ext().call("trigger_wire_snap", i)
+	if _roll_double_action():
+		for j: int in 2:
+			_wires_done[j] = true
+	if _ext() != null:
+		_ext().call("set_wires_state", _wires_done, -1, Vector2.ZERO)
+	var cnt: int = int(_wires_done[0]) + int(_wires_done[1])
+	_update_progress(cnt, 2)
+	if AudioManager != null:
+		AudioManager.play_sfx("drone_buzz", 1.15, -3.5)
+	_show_feedback(Loc.t("fb_connected"), Palette.UI_EMERALD_DARK)
+	if cnt >= 2:
+		_advance_stage()
+
+
+func _start_simon_demo() -> void:
+	_simon_demo_active = true
+	_simon_play_idx = 0
+	_simon_play_timer = 0.26
+	_simon_input_idx = 0
+	if _ext() != null:
+		_ext().call("set_simon_progress", 0)
+
+
+func _handle_ufo_simon_tap(pos: Vector2) -> void:
+	if _simon_demo_active or _ext() == null:
+		return
+	var best_i: int = -1
+	var best_d: float = 9999.0
+	for i: int in 3:
+		var dp: Vector2 = _map_vp_pos(_ext().call("get_simon_dome_screen_pos", i) as Vector2)
+		var d: float = pos.distance_to(dp)
+		if d < best_d:
+			best_d = d
+			best_i = i
+	if best_i == -1 or best_d > 110.0:
+		return
+	_ext().call("trigger_simon_flash", best_i, 0.22)
+	if best_i == _simon_seq[_simon_input_idx]:
+		if AudioManager != null:
+			AudioManager.play_sfx("wrench_tap", 0.90 + float(best_i) * 0.28, -2.5)
+		_simon_input_idx += 1
+		_ext().call("set_simon_progress", _simon_input_idx)
+		_update_progress(_simon_input_idx, 3)
+		_show_feedback(Loc.t("fb_beep"), Palette.UI_EMERALD_DARK)
+		if _simon_input_idx >= 3:
+			_advance_stage()
+	else:
+		_register_mistake(Loc.t("fb_watch"))
+		_start_simon_demo()
+		_update_progress(0, 3)

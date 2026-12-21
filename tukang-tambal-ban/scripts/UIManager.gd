@@ -415,9 +415,9 @@ class TireTreadBackdrop:
 		var outer_draw: PackedVector2Array = _shift_poly(_outer_pts, Vector2(0.0, press_y))
 		var inner_draw: PackedVector2Array = _shift_poly(_inner_pts, Vector2(0.0, press_y))
 
-		var col_base: Color = Color("524C47") if is_disabled else Color("231F1C")
-		var col_rim: Color = Color("3E3935") if is_disabled else Color("171412")
-		var col_shadow: Color = Color(0.10, 0.12, 0.14, 0.32)
+		var col_base: Color = Color("54585E") if is_disabled else Color("202226")
+		var col_rim: Color = Color("3E4247") if is_disabled else Color("141618")
+		var col_shadow: Color = Color(0.08, 0.10, 0.12, 0.30)
 
 		# Bayangan mengikuti siluet pinggiran ban yang terkikis
 		if not is_pressed and not is_disabled:
@@ -427,14 +427,14 @@ class TireTreadBackdrop:
 		draw_colored_polygon(outer_draw, col_base)
 
 		var lift: float = (0.06 if is_hovered else (-0.05 if is_pressed else 0.0)) if not is_disabled else 0.0
-		var base_hi: Color = Color("6C6660") if is_disabled else Color("554F4A")
-		var base_mid: Color = Color("615B56") if is_disabled else Color("4B4540")
-		var base_lo: Color = Color("59534E") if is_disabled else Color("423C38")
+		var base_hi: Color = Color("6B7077") if is_disabled else Color("50545A")
+		var base_mid: Color = Color("60656B") if is_disabled else Color("45494F")
+		var base_lo: Color = Color("575C62") if is_disabled else Color("3C4046")
 		var col_blk_hi: Color = base_hi.lightened(maxf(0.0, lift)).darkened(maxf(0.0, -lift))
 		var col_blk_mid: Color = base_mid.lightened(maxf(0.0, lift)).darkened(maxf(0.0, -lift))
 		var col_blk_lo: Color = base_lo.lightened(maxf(0.0, lift)).darkened(maxf(0.0, -lift))
-		var col_groove: Color = Color("433E3A") if is_disabled else Color("1C1917")
-		var col_sipe: Color = Color("4D4743") if is_disabled else Color("2A2623")
+		var col_groove: Color = Color("43474C") if is_disabled else Color("17191C")
+		var col_sipe: Color = Color("4D5157") if is_disabled else Color("272A2F")
 
 		# Isi seluruh bidang dalam yang mengikuti takikan terkikis
 		draw_colored_polygon(inner_draw, col_blk_mid)
@@ -497,19 +497,19 @@ class TireTreadBackdrop:
 			sx += step
 
 		# Scrim gelap merata penuh di jalur teks tengah agar seluruh label tajam terbaca!
-		draw_rect(Rect2(ix0 + 1.0, c_y0 - 2.0, maxf(2.0, (ix1 - ix0) - 2.0), c_h + 4.0), Color(0.11, 0.09, 0.08, 0.34 if is_disabled else 0.44))
+		draw_rect(Rect2(ix0 + 1.0, c_y0 - 2.0, maxf(2.0, (ix1 - ix0) - 2.0), c_h + 4.0), Color(0.08, 0.09, 0.11, 0.34 if is_disabled else 0.44))
 
 		# Strip aksen samping sedikit menjorok ke dalam agar aman di balik takikan pinggir ban
 		var acc_w: float = 3.0 if (is_compact or w < 85.0) else 5.0
 		var acc_in: float = 4.5 if is_compact else 6.0
 		var acc_pad: float = 5.5 if is_compact else 7.5
 		var acc_h: float = maxf(6.0, body_h - acc_pad * 2.0)
-		var eff_acc: Color = accent_col.lerp(Color("6D6762"), 0.72) if is_disabled else accent_col
+		var eff_acc: Color = accent_col.lerp(Color("6B7076"), 0.72) if is_disabled else accent_col
 		draw_rect(Rect2(acc_in, press_y + acc_pad, acc_w, acc_h), eff_acc)
 		draw_rect(Rect2(w - acc_in - acc_w, press_y + acc_pad, acc_w, acc_h), eff_acc)
 
 		# Bekas gesekan lembut tepat di sekitar bagian yang terkikis
-		var scuff_col: Color = Color(1.0, 0.96, 0.88, 0.10 if is_disabled else 0.16)
+		var scuff_col: Color = Color(0.95, 0.97, 1.0, 0.10 if is_disabled else 0.16)
 		for seg: PackedVector2Array in _scuff_segs:
 			if seg.size() >= 2:
 				draw_line(seg[0] + Vector2(0.0, press_y), seg[1] + Vector2(0.0, press_y), scuff_col, 1.2)
@@ -725,7 +725,7 @@ func _make_card_style(
 	sb.set_corner_radius_all(radius)
 	sb.set_content_margin_all(margin)
 	if shadow_sz > 0:
-		sb.shadow_color = Color(0.18, 0.10, 0.04, 0.16)
+		sb.shadow_color = Color(0.08, 0.10, 0.13, 0.16)
 		sb.shadow_size = shadow_sz
 		sb.shadow_offset = Vector2(0, 3)
 	_style_cache[key] = sb
@@ -1210,7 +1210,7 @@ func _build_hud() -> void:
 	_bind_loc(rep_cap, "hud_reputation")
 	rep_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_label(rep_cap, 15, Palette.UI_ESPRESSO, "bold")
-	rep_cap.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	rep_cap.add_theme_color_override("font_outline_color", Color("FFFFFF"))
 	rep_cap.add_theme_constant_override("outline_size", 4)
 	rep_vb.add_child(rep_cap)
 
@@ -1219,7 +1219,7 @@ func _build_hud() -> void:
 	stars_label.text = "♥ ♥ ♥"
 	stars_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_label(stars_label, 32, Palette.UI_CORAL, "display")
-	stars_label.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	stars_label.add_theme_color_override("font_outline_color", Color("FFFFFF"))
 	stars_label.add_theme_constant_override("outline_size", 5)
 	rep_vb.add_child(stars_label)
 
@@ -1242,7 +1242,7 @@ func _build_hud() -> void:
 	day_hud_label.text = "Hari 1"
 	day_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(day_hud_label, 13, Palette.UI_ESPRESSO, "bold")
-	day_hud_label.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	day_hud_label.add_theme_color_override("font_outline_color", Color("FFFFFF"))
 	day_hud_label.add_theme_constant_override("outline_size", 4)
 	time_vb.add_child(day_hud_label)
 
@@ -1251,7 +1251,7 @@ func _build_hud() -> void:
 	timer_label.text = "01:00"
 	timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(timer_label, 25, Palette.UI_ESPRESSO, "display")
-	timer_label.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	timer_label.add_theme_color_override("font_outline_color", Color("FFFFFF"))
 	timer_label.add_theme_constant_override("outline_size", 5)
 	time_vb.add_child(timer_label)
 
@@ -1302,7 +1302,7 @@ func _build_hud() -> void:
 	_bind_loc(cash_cap, "hud_cash")
 	cash_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_label(cash_cap, 14, Palette.UI_ESPRESSO, "bold")
-	cash_cap.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	cash_cap.add_theme_color_override("font_outline_color", Color("FFFFFF"))
 	cash_cap.add_theme_constant_override("outline_size", 4)
 	cash_vb.add_child(cash_cap)
 
@@ -1311,7 +1311,7 @@ func _build_hud() -> void:
 	money_label.text = "Rp 0"
 	money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_label(money_label, 23, Palette.UI_EMERALD_DARK, "display")
-	money_label.add_theme_color_override("font_outline_color", Color("FAF4E8"))
+	money_label.add_theme_color_override("font_outline_color", Color("FFFFFF"))
 	money_label.add_theme_constant_override("outline_size", 5)
 	cash_vb.add_child(money_label)
 
@@ -1341,7 +1341,7 @@ func _build_hud() -> void:
 	bottom_dock.offset_top = 0.0
 	bottom_dock.offset_bottom = 0.0
 	var dock_sb := StyleBoxFlat.new()
-	dock_sb.bg_color = Color("D7C2A4")
+	dock_sb.bg_color = Color("CFD5DB")
 	dock_sb.border_color = Palette.UI_WALNUT_BORDER
 	dock_sb.border_width_top = 4
 	dock_sb.border_width_left = 0
@@ -1476,7 +1476,7 @@ func _build_menus() -> void:
 
 	var day_pill := PanelContainer.new()
 	day_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	day_pill.add_theme_stylebox_override("panel", _make_inset_style(Color("3B2616"), 3, 3, Color("291A0F")))
+	day_pill.add_theme_stylebox_override("panel", _make_inset_style(Color("2C3238"), 3, 3, Color("1F2429")))
 	stat_row.add_child(day_pill)
 
 	menu_day_label = Label.new()
@@ -1802,9 +1802,9 @@ func _build_shop_modal() -> void:
 	shop_tabs.add_theme_font_override("font", Palette.font_bold())
 	shop_tabs.add_theme_font_size_override("font_size", 17)
 	shop_tabs.add_theme_stylebox_override("panel", _make_door_plate_style(Color(0.20, 0.27, 0.32, 0.14), Color("6B7F8A"), 3, 7, 2))
-	shop_tabs.add_theme_stylebox_override("tab_selected", _make_card_style(Color("2D2825"), Palette.UI_AMBER, 3, 2, 4, 12, 0))
-	shop_tabs.add_theme_stylebox_override("tab_hovered", _make_card_style(Color("453E3A"), Color("786E66"), 3, 1, 3, 12, 0))
-	shop_tabs.add_theme_stylebox_override("tab_unselected", _make_card_style(Color("3C3632"), Color("1E1A18"), 3, 1, 2, 10, 0))
+	shop_tabs.add_theme_stylebox_override("tab_selected", _make_card_style(Color("282C30"), Palette.UI_AMBER, 3, 2, 4, 12, 0))
+	shop_tabs.add_theme_stylebox_override("tab_hovered", _make_card_style(Color("42474D"), Color("707780"), 3, 1, 3, 12, 0))
+	shop_tabs.add_theme_stylebox_override("tab_unselected", _make_card_style(Color("373C42"), Color("1A1D21"), 3, 1, 2, 10, 0))
 	shop_tabs.add_theme_color_override("font_selected_color", Color("FFD25A"))
 	shop_tabs.add_theme_color_override("font_hovered_color", Palette.FLOUR_WHITE)
 	shop_tabs.add_theme_color_override("font_unselected_color", Color("CEC5BA"))
@@ -2688,6 +2688,11 @@ func _build_debug_panel() -> void:
 		["V10", "dbg_v10", "dbg_v10_1", "dbg_v10_2"],
 		["V11", "dbg_v11", "dbg_v11_1", "dbg_v11_2"],
 		["V12", "dbg_v12", "dbg_v12_1", "dbg_v12_2"],
+		["V13", "dbg_v13", "dbg_v13_1", "dbg_v13_2"],
+		["V14", "dbg_v14", "dbg_v14_1", "dbg_v14_2"],
+		["V15", "dbg_v15", "dbg_v15_1", "dbg_v15_2"],
+		["V16", "dbg_v16", "dbg_v16_1", "dbg_v16_2"],
+		["V17", "dbg_v17", "dbg_v17_1", "dbg_v17_2"],
 	]
 	for sp: Array in specials:
 		var vid: String = str(sp[0])

@@ -1,9 +1,11 @@
 class_name SpecialWorkbench3D
 extends Node3D
 
-## SpecialWorkbench3D: 10 diorama Meja Kerja 3D Close-Up untuk kendaraan absurd V08..V12 (2 tahap x 5).
+## SpecialWorkbench3D: 10 diorama Meja Kerja 3D Close-Up V08..V12 + delegasi SpecialWorkbenchExt3D (10 diorama unik V13..V17).
 ## Berbagi SubViewport, Camera3D (fov 49), pencahayaan studio, dan meja kayu Workbench3D sehingga
 ## biaya VRAM/FBO Android = NOL tambahan, dengan kualitas visual setara Tahap 1-3 reguler.
+
+const EXT_SCRIPT := preload("res://scripts/visual3d/SpecialWorkbenchExt3D.gd")
 
 const SPARK_COUNT: int = 8
 const STEAM_COUNT: int = 10
@@ -25,6 +27,7 @@ const SHIP_LEAK_LOCAL: Array[Vector3] = [
 ]
 
 var camera: Camera3D = null
+var ext: Node3D = null
 var _active_kind: String = ""
 var _anim_t: float = 0.0
 var _groups: Dictionary[String, Node3D] = {}
@@ -213,6 +216,11 @@ func _ready() -> void:
 	_build_plane_launch_rig()
 	_build_ship_leaks_rig()
 	_build_ship_bail_rig()
+	ext = EXT_SCRIPT.new() as Node3D
+	ext.name = "SpecialWorkbenchExt3D"
+	ext.set("spark_cb", Callable(self, "_emit_sparks"))
+	add_child(ext)
+	ext.call("build_all")
 	hide_all()
 
 
@@ -230,6 +238,9 @@ static func prewarm_all() -> void:
 	tmp._build_plane_launch_rig()
 	tmp._build_ship_leaks_rig()
 	tmp._build_ship_bail_rig()
+	var tmp_ext: Node3D = EXT_SCRIPT.new() as Node3D
+	tmp.add_child(tmp_ext)
+	tmp_ext.call("build_all")
 	tmp.free()
 
 
@@ -1496,6 +1507,8 @@ func hide_all() -> void:
 	_active_kind = ""
 	for k: String in _groups.keys():
 		(_groups[k] as Node3D).visible = false
+	if ext != null:
+		ext.call("hide_all")
 	if _spark_mm_inst != null:
 		_spark_mm_inst.visible = false
 	set_process(false)
@@ -1505,6 +1518,11 @@ func setup_stage(kind: String) -> void:
 	hide_all()
 	_active_kind = kind
 	_anim_t = 0.0
+	if ext != null and EXT_SCRIPT.is_ext_kind(kind):
+		ext.set("camera", camera)
+		ext.call("setup_stage", kind)
+		set_process(true)
+		return
 	if _groups.has(kind):
 		(_groups[kind] as Node3D).visible = true
 	set_process(not kind.is_empty())
@@ -1572,6 +1590,9 @@ func trigger_error_shake() -> void:
 		"plane_launch": _pl_error_shake = 0.28
 		"ship_leaks": _sl_error_shake = 0.28
 		"ship_bail": _sb_error_shake = 0.28
+		_:
+			if ext != null and EXT_SCRIPT.is_ext_kind(_active_kind):
+				ext.call("trigger_error_shake")
 
 
 func set_train_bolts_state(active_slot: int, hit_mask: Array[bool]) -> void:
@@ -1795,6 +1816,10 @@ func _process(delta: float) -> void:
 		"plane_launch": _tick_plane_launch(delta)
 		"ship_leaks": _tick_ship_leaks(delta)
 		"ship_bail": _tick_ship_bail(delta)
+		_:
+			if ext != null and EXT_SCRIPT.is_ext_kind(_active_kind):
+				ext.set("camera", camera)
+				ext.call("tick", delta, reduced)
 
 
 func _tick_train_bolts(delta: float, reduced: bool) -> void:

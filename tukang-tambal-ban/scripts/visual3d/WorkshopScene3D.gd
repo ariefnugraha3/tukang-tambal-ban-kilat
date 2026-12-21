@@ -251,8 +251,8 @@ func _setup_lighting_and_env() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Palette.BG
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Palette.SUN
-	env.ambient_light_energy = 0.44
+	env.ambient_light_color = Color("F4F7FA")
+	env.ambient_light_energy = 0.46
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 1.25
 	env.glow_enabled = false
@@ -265,20 +265,20 @@ func _setup_lighting_and_env() -> void:
 	_world_env.environment = env
 	add_child(_world_env)
 
-	# Matahari keemasan sedikit miring (off-axis 22 deg dari kamera) agar bevel kiri-kanan punya volume 3D tegas
+	# Matahari siang normal bersih (sedikit miring 22 deg agar bevel kiri-kanan punya volume 3D tegas)
 	_sun = DirectionalLight3D.new()
 	_sun.name = "SunLight"
-	_sun.light_color = Palette.SUN
-	_sun.light_energy = 1.02
+	_sun.light_color = Color("FFFFFF")
+	_sun.light_energy = 0.98
 	_sun.shadow_enabled = false
 	_sun.rotation_degrees = Vector3(-48.0, -158.0, 0.0)
 	add_child(_sun)
 
-	# Pantulan cahaya langit lembut dari arah berlawanan agar sisi bayangan tetap hangat & hidup (tanpa shadow map)
+	# Pantulan cahaya langit lembut dari arah berlawanan agar sisi bayangan tetap natural
 	_fill_light = DirectionalLight3D.new()
 	_fill_light.name = "SkyFillLight"
-	_fill_light.light_color = Color("DCE6F7")
-	_fill_light.light_energy = 0.24
+	_fill_light.light_color = Color("E2ECFA")
+	_fill_light.light_energy = 0.28
 	_fill_light.shadow_enabled = false
 	_fill_light.rotation_degrees = Vector3(-28.0, 35.0, 0.0)
 	add_child(_fill_light)
@@ -286,8 +286,8 @@ func _setup_lighting_and_env() -> void:
 	_lamp = OmniLight3D.new()
 	_lamp.name = "WorkshopLamp"
 	_lamp.light_color = Palette.LAMP
-	_lamp.light_energy = 0.58
-	_lamp.omni_range = 5.2
+	_lamp.light_energy = 0.28
+	_lamp.omni_range = 4.6
 	_lamp.shadow_enabled = false
 	_lamp.position = Vector3(3.05, 1.55, 3.05)
 	add_child(_lamp)
@@ -315,9 +315,9 @@ func _build_static_diorama() -> void:
 		# 1. Lingkungan Sekitar (Taman depan, trotoar, kanstin, jalan aspal, & latar belakang SUNGAI khas pinggir kali Indonesia!)
 		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.15, 6.40)), Vector3(11.6, 0.22, 8.60), 0.06, Palette.GRASS_SOFT)
 		# Jalur setapak batu taman di seberang jalan (z = +3.65) + batu pijakan halus
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.02, 3.65)), Vector3(11.0, 0.05, 0.86), 0.02, Color("DDD0B8"))
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.02, 3.65)), Vector3(11.0, 0.05, 0.86), 0.02, Color("CFD4D8"))
 		for st_i: int in range(-4, 5):
-			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(float(st_i) * 1.05, 0.008, 3.65)), Vector3(0.68, 0.02, 0.56), 0.01, Color("E7DCC6"))
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(float(st_i) * 1.05, 0.008, 3.65)), Vector3(0.68, 0.02, 0.56), 0.01, Color("DFE3E6"))
 
 		# Trotoar bengkel utama (z = -2.65 .. +0.16) & trotoar seberang jalan (z = +1.68 .. +2.50)
 		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.05, -1.24)), Vector3(10.6, 0.14, 2.86), 0.04, Palette.SIDEWALK_CREAM)
@@ -328,8 +328,8 @@ func _build_static_diorama() -> void:
 			if sw_i % 2 == 0:
 				b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx, 0.021, -0.22)), Vector3(0.88, 0.004, 0.68), Palette.SIDEWALK_TILE_ALT)
 				b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx + 0.46, 0.021, 2.08)), Vector3(0.88, 0.004, 0.64), Palette.SIDEWALK_TILE_ALT)
-			b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx + 0.46, 0.023, -0.22)), Vector3(0.022, 0.004, 0.72), Color("C6B090"))
-			b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx, 0.023, 2.08)), Vector3(0.022, 0.004, 0.68), Color("C6B090"))
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx + 0.46, 0.023, -0.22)), Vector3(0.022, 0.004, 0.72), Color("B4BAC0"))
+			b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx, 0.023, 2.08)), Vector3(0.022, 0.004, 0.68), Color("B4BAC0"))
 
 		# Kanstin Trotoar Khas Indonesia (blok selang-seling krem & cokelat arang yang rapi!)
 		for k_i: int in range(-9, 10):
@@ -342,8 +342,8 @@ func _build_static_diorama() -> void:
 		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.014, 0.92)), Vector3(10.6, 0.04, 1.46), 0.015, Palette.ASPHALT_WARM)
 		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.035, 0.64)), Vector3(10.4, 0.004, 0.24), Palette.ASPHALT_TRACK)
 		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.035, 1.20)), Vector3(10.4, 0.004, 0.24), Palette.ASPHALT_TRACK)
-		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, 0.28)), Vector3(10.4, 0.004, 0.032), Color("B8AA96"))
-		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, 1.56)), Vector3(10.4, 0.004, 0.032), Color("B8AA96"))
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, 0.28)), Vector3(10.4, 0.004, 0.032), Color("C4C9CE"))
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, 1.56)), Vector3(10.4, 0.004, 0.032), Color("C4C9CE"))
 		for m_i: int in range(-4, 5):
 			b.add_box(Transform3D(Basis.IDENTITY, Vector3(float(m_i) * 1.08, 0.038, 0.92)), Vector3(0.46, 0.008, 0.078), Palette.BUTTER)
 		for gx: float in [-1.85, 1.75]:
@@ -380,14 +380,14 @@ func _build_static_diorama() -> void:
 		# 1a. Tanggul & parapet pinggir kali di sisi kiri-kanan bengkel (z = -2.58 .. -3.28)
 		for side_s: float in [-1.0, 1.0]:
 			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(side_s * 3.40, 0.24, -2.58)), Vector3(3.45, 0.44, 0.14), 0.025, Palette.NEIGHBOR_CREAM)
-			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(side_s * 3.40, 0.48, -2.58)), Vector3(3.52, 0.065, 0.19), 0.018, Color("B5A58E"))
+			b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(side_s * 3.40, 0.48, -2.58)), Vector3(3.52, 0.065, 0.19), 0.018, Color("AEB4BA"))
 			# Pagar besi pembatas pinggir kali agar aman & autentik
 			b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(side_s * 3.40, 0.66, -2.58)), 0.018, 0.018, 3.40, Palette.STEEL_GRAY, 6)
 			for p_i: int in 4:
 				var px: float = side_s * (2.05 + float(p_i) * 0.85)
 				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(px, 0.58, -2.58)), 0.022, 0.024, 0.22, Color("6B7780"), 6)
 		# Talud miring batu kali & rumput tepi sungai dekat (z = -2.65 .. -3.28)
-		b.add_rounded_slab(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-24.0)), Vector3(0.0, -0.02, -2.92)), Vector3(13.2, 0.22, 0.72), 0.03, Color("B2A490"))
+		b.add_rounded_slab(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-24.0)), Vector3(0.0, -0.02, -2.92)), Vector3(13.2, 0.22, 0.72), 0.03, Color("A8AEB4"))
 		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.11, -3.28)), Vector3(13.2, 0.14, 0.26), 0.03, Palette.HEDGE_GREEN)
 		# Rumpun semak tepi kali di sisi kiri & kanan bengkel
 		for rb: Array in [[-2.35, -2.95, 0.92], [-3.15, -3.02, 1.05], [2.38, -2.95, 0.90], [3.18, -3.04, 1.04]]:
