@@ -107,9 +107,9 @@ static var _ui_theme: Theme = null
 static func _ensure_fonts() -> void:
 	if _font_display != null:
 		return
-	_font_display = load("res://assets/fonts/Chewy-Regular.ttf") as FontFile
-	_font_bold = load("res://assets/fonts/BalsamiqSans-Bold.ttf") as FontFile
-	_font_medium = load("res://assets/fonts/BalsamiqSans-Regular.ttf") as FontFile
+	_font_display = load("res://assets/fonts/RussoOne-Regular.ttf") as FontFile
+	_font_bold = load("res://assets/fonts/ChakraPetch-Bold.ttf") as FontFile
+	_font_medium = load("res://assets/fonts/ChakraPetch-Regular.ttf") as FontFile
 
 	_ui_theme = Theme.new()
 	if _font_bold != null:

@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://b181xdg8mvjwh"
-path="res://.godot/imported/BalsamiqSans-Bold.ttf-24a5245c156d9bc0f0663638ba10ff17.fontdata"
+uid="uid://hceh56vrvkbe"
+path="res://.godot/imported/ChakraPetch-Regular.ttf-da050ac5f5f58524f1048d8edddf525b.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/BalsamiqSans-Bold.ttf"
-dest_files=["res://.godot/imported/BalsamiqSans-Bold.ttf-24a5245c156d9bc0f0663638ba10ff17.fontdata"]
+source_file="res://assets/fonts/ChakraPetch-Regular.ttf"
+dest_files=["res://.godot/imported/ChakraPetch-Regular.ttf-da050ac5f5f58524f1048d8edddf525b.fontdata"]
 
 [params]
 

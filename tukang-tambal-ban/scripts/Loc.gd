@@ -116,7 +116,7 @@ const UI_TEXT: Dictionary = {
 	"credits_k2": {"id": "Engine", "en": "Engine"},
 	"credits_v2": {"id": "Godot Engine 4.7", "en": "Godot Engine 4.7"},
 	"credits_k3": {"id": "Tipografi (Gratis Komersial)", "en": "Fonts (Free Commercial)"},
-	"credits_v3": {"id": "Chewy (Apache 2.0) & Balsamiq Sans (SIL OFL 1.1)", "en": "Chewy (Apache 2.0) & Balsamiq Sans (SIL OFL 1.1)"},
+	"credits_v3": {"id": "Russo One & Chakra Petch (SIL OFL 1.1)", "en": "Russo One & Chakra Petch (SIL OFL 1.1)"},
 	"credits_k4": {"id": "Visual 3D & Audio", "en": "3D Visuals & Audio"},
 	"credits_v4": {"id": "Diorama 3D Prosedural & Musik Bengkel 128 BPM", "en": "Procedural 3D Diorama & 128 BPM Workshop Beats"},
 

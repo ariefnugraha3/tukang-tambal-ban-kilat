@@ -2,7 +2,7 @@ class_name UIManager
 extends Node
 
 ## UIManager: Mengelola seluruh antarmuka portrait 540x960 (CanvasLayer hierarchy),
-## safe-area Android, tipografi komedi Chewy (Apache 2.0) & Balsamiq Sans (SIL OFL 1.1)
+## safe-area Android, tipografi otomotif Russo One & Chakra Petch (SIL OFL 1.1)
 ## yang lucu, ekspresif, gratis komersial, dan tetap mudah terbaca di layar ponsel.
 
 signal start_shift_requested()
@@ -154,6 +154,50 @@ class RollingDoorBackdrop:
 			draw_arc(Vector2(cx, lock_y + 1.0), shackle_r, PI, TAU, 10, Color("E5DEC9"), 2.0 if is_small else 2.4, true)
 			draw_style_box(_sb_lock, Rect2(cx - lock_w * 0.5, lock_y + 1.0, lock_w, lock_h))
 			draw_rect(Rect2(cx - 1.5, lock_y + (4.0 if is_small else 5.0), 3.0, 4.0 if is_small else 5.0), Color("4A3012"))
+
+
+class LicensePlateBackdrop:
+	extends Control
+
+	var plate_bg: Color = Color("F6F8FA")
+	var border_col: Color = Color("1D2126")
+	var rim_col: Color = Color("CFD5DD")
+	var bolt_col: Color = Color("6C7580")
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip_contents = false
+
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		if w <= 8.0 or h <= 8.0:
+			return
+		# Bayangan tipis di bawah plat logam
+		var sh_sb := StyleBoxFlat.new()
+		sh_sb.bg_color = Color(0.08, 0.10, 0.12, 0.28)
+		sh_sb.set_corner_radius_all(5)
+		draw_style_box(sh_sb, Rect2(0.0, 2.5, w, h - 1.5))
+
+		# Badan utama plat nomor TNKB (sudut agak mengotak, radius 4 px)
+		var body_sb := StyleBoxFlat.new()
+		body_sb.bg_color = plate_bg
+		body_sb.border_color = rim_col
+		body_sb.set_border_width_all(2)
+		body_sb.set_corner_radius_all(4)
+		draw_style_box(body_sb, Rect2(0.0, 0.0, w, h - 1.5))
+
+		# Garis embos dalam khas plat nomor kendaraan Indonesia
+		var inner_sb := StyleBoxFlat.new()
+		inner_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		inner_sb.border_color = border_col
+		inner_sb.set_border_width_all(2)
+		inner_sb.set_corner_radius_all(3)
+		draw_style_box(inner_sb, Rect2(3.0, 3.0, w - 6.0, h - 7.5))
+
+		# 2 titik baut dudukan plat di sisi kiri & kanan atas-tengah
+		draw_circle(Vector2(8.0, 8.0), 1.9, bolt_col)
+		draw_circle(Vector2(w - 8.0, 8.0), 1.9, bolt_col)
 
 
 class TireTreadBackdrop:
@@ -854,6 +898,30 @@ func _attach_tire_tread(btn: BaseButton, bg: Color, compact: bool = false, font_
 	return tread_bg
 
 
+func _make_license_plate(content: Control, bg: Color, border: Color, rim: Color, bolt: Color, pad_x: float = 16.0, pad_y: float = 8.0) -> PanelContainer:
+	var plate := PanelContainer.new()
+	plate.add_theme_stylebox_override("panel", _make_empty_pad_sb(0.0, 0.0))
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lp_bg := LicensePlateBackdrop.new()
+	lp_bg.name = "LicensePlateBg"
+	lp_bg.plate_bg = bg
+	lp_bg.border_col = border
+	lp_bg.rim_col = rim
+	lp_bg.bolt_col = bolt
+	lp_bg.show_behind_parent = true
+	lp_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	plate.add_child(lp_bg)
+	var pad := MarginContainer.new()
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_theme_constant_override("margin_left", int(pad_x))
+	pad.add_theme_constant_override("margin_right", int(pad_x))
+	pad.add_theme_constant_override("margin_top", int(pad_y))
+	pad.add_theme_constant_override("margin_bottom", int(pad_y) + 2)
+	pad.add_child(content)
+	plate.add_child(pad)
+	return plate
+
+
 func sync_tread_button_state(btn: BaseButton) -> void:
 	if btn == null or not btn.has_meta("tread_bg"):
 		return
@@ -1183,77 +1251,75 @@ func _build_hud() -> void:
 	top_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	safe_margin_top.add_child(top_vbox)
 
-	# Baris HUD atas minimalis: murni teks bersih tanpa border/kotak, hanya tombol Pause yang berbentuk tombol
+	# Baris HUD atas bergaya plat nomor kendaraan Indonesia (TNKB Putih, Kuning, & Hitam)
 	var top_row := Control.new()
 	top_row.name = "TopHudRow"
-	top_row.custom_minimum_size = Vector2(0, 56)
+	top_row.custom_minimum_size = Vector2(0, 62)
 	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_vbox.add_child(top_row)
 
-	# Kolom 1: Reputasi (Kiri — diperbesar agar nyawa hati langsung terbaca jelas)
+	# Kolom 1: Reputasi (Kiri — Plat Putih TNKB modern; hati di atas, label di bawah)
 	var rep_vb := VBoxContainer.new()
-	rep_vb.anchor_left = 0.0
-	rep_vb.anchor_right = 0.0
-	rep_vb.anchor_top = 0.0
-	rep_vb.anchor_bottom = 1.0
-	rep_vb.offset_left = 2.0
-	rep_vb.offset_top = 1.0
-	rep_vb.offset_right = 190.0
-	rep_vb.offset_bottom = 0.0
-	rep_vb.alignment = BoxContainer.ALIGNMENT_BEGIN
-	rep_vb.add_theme_constant_override("separation", -5)
+	rep_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	rep_vb.add_theme_constant_override("separation", -3)
 	rep_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_row.add_child(rep_vb)
-
-	var rep_cap := Label.new()
-	_bind_loc(rep_cap, "hud_reputation")
-	rep_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_style_label(rep_cap, 15, Palette.UI_ESPRESSO, "bold")
-	rep_cap.add_theme_color_override("font_outline_color", Color("FFFFFF"))
-	rep_cap.add_theme_constant_override("outline_size", 4)
-	rep_vb.add_child(rep_cap)
 
 	stars_label = Label.new()
 	stars_label.name = "StarsLabel"
 	stars_label.text = "♥ ♥ ♥"
-	stars_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_style_label(stars_label, 32, Palette.UI_CORAL, "display")
-	stars_label.add_theme_color_override("font_outline_color", Color("FFFFFF"))
-	stars_label.add_theme_constant_override("outline_size", 5)
+	stars_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(stars_label, 24, Color("DF473A"), "display")
 	rep_vb.add_child(stars_label)
 
-	# Kolom 2: Hari & Timer Shift (Tepat di Tengah Layar)
-	var time_vb := VBoxContainer.new()
-	time_vb.anchor_left = 0.5
-	time_vb.anchor_right = 0.5
-	time_vb.anchor_top = 0.0
-	time_vb.anchor_bottom = 1.0
-	time_vb.offset_left = -70.0
-	time_vb.offset_top = 3.0
-	time_vb.offset_right = 70.0
-	time_vb.offset_bottom = 0.0
-	time_vb.alignment = BoxContainer.ALIGNMENT_BEGIN
-	time_vb.add_theme_constant_override("separation", -2)
-	time_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_row.add_child(time_vb)
+	var rep_cap := Label.new()
+	_bind_loc(rep_cap, "hud_reputation")
+	rep_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(rep_cap, 11, Color("1D2126"), "bold")
+	rep_vb.add_child(rep_cap)
 
-	day_hud_label = Label.new()
-	day_hud_label.text = "Hari 1"
-	day_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(day_hud_label, 13, Palette.UI_ESPRESSO, "bold")
-	day_hud_label.add_theme_color_override("font_outline_color", Color("FFFFFF"))
-	day_hud_label.add_theme_constant_override("outline_size", 4)
-	time_vb.add_child(day_hud_label)
+	var rep_plate := _make_license_plate(rep_vb, Color("F6F8FA"), Color("1D2126"), Color("CFD5DD"), Color("8C96A3"), 16.0, 6.0)
+	rep_plate.name = "ReputationPlate"
+	rep_plate.anchor_left = 0.0
+	rep_plate.anchor_right = 0.0
+	rep_plate.anchor_top = 0.0
+	rep_plate.anchor_bottom = 0.0
+	rep_plate.offset_left = 0.0
+	rep_plate.offset_top = 2.0
+	rep_plate.grow_horizontal = Control.GROW_DIRECTION_END
+	top_row.add_child(rep_plate)
+
+	# Kolom 2: Hari & Timer Shift (Tengah — Plat Kuning kendaraan umum; angka di atas, hari di bawah)
+	var time_vb := VBoxContainer.new()
+	time_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	time_vb.add_theme_constant_override("separation", -1)
+	time_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	timer_label = Label.new()
 	timer_label.name = "ShiftTimerLabel"
 	timer_label.text = "01:00"
 	timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(timer_label, 25, Palette.UI_ESPRESSO, "display")
-	timer_label.add_theme_color_override("font_outline_color", Color("FFFFFF"))
-	timer_label.add_theme_constant_override("outline_size", 5)
+	_style_label(timer_label, 22, Color("1D2126"), "display")
 	time_vb.add_child(timer_label)
+
+	day_hud_label = Label.new()
+	day_hud_label.text = "Hari 1"
+	day_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(day_hud_label, 11, Color("1D2126"), "bold")
+	time_vb.add_child(day_hud_label)
+
+	var time_plate := _make_license_plate(time_vb, Color("F2C222"), Color("1D2126"), Color("B89012"), Color("6E580A"), 18.0, 6.0)
+	time_plate.name = "DayTimerPlate"
+	time_plate.custom_minimum_size = Vector2(106, 0)
+	time_plate.anchor_left = 0.5
+	time_plate.anchor_right = 0.5
+	time_plate.anchor_top = 0.0
+	time_plate.anchor_bottom = 0.0
+	time_plate.offset_left = -53.0
+	time_plate.offset_right = 53.0
+	time_plate.offset_top = 2.0
+	time_plate.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	top_row.add_child(time_plate)
 
 	# Tombol Pause (Kanan Atas)
 	var right_hb := HBoxContainer.new()
@@ -1286,34 +1352,33 @@ func _build_hud() -> void:
 	top_vbox.add_child(sub_row)
 
 	var cash_wrap := MarginContainer.new()
-	cash_wrap.add_theme_constant_override("margin_left", 2)
-	cash_wrap.add_theme_constant_override("margin_top", 2)
+	cash_wrap.add_theme_constant_override("margin_left", 0)
+	cash_wrap.add_theme_constant_override("margin_top", 4)
 	cash_wrap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	cash_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub_row.add_child(cash_wrap)
 
 	var cash_vb := VBoxContainer.new()
-	cash_vb.alignment = BoxContainer.ALIGNMENT_BEGIN
-	cash_vb.add_theme_constant_override("separation", -2)
+	cash_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	cash_vb.add_theme_constant_override("separation", 0)
 	cash_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cash_wrap.add_child(cash_vb)
-
-	var cash_cap := Label.new()
-	_bind_loc(cash_cap, "hud_cash")
-	cash_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_style_label(cash_cap, 14, Palette.UI_ESPRESSO, "bold")
-	cash_cap.add_theme_color_override("font_outline_color", Color("FFFFFF"))
-	cash_cap.add_theme_constant_override("outline_size", 4)
-	cash_vb.add_child(cash_cap)
 
 	money_label = Label.new()
 	money_label.name = "MoneyLabel"
 	money_label.text = "Rp 0"
-	money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_style_label(money_label, 23, Palette.UI_EMERALD_DARK, "display")
-	money_label.add_theme_color_override("font_outline_color", Color("FFFFFF"))
-	money_label.add_theme_constant_override("outline_size", 5)
+	money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(money_label, 20, Color("72F09E"), "display")
 	cash_vb.add_child(money_label)
+
+	var cash_cap := Label.new()
+	_bind_loc(cash_cap, "hud_cash")
+	cash_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(cash_cap, 11, Color("CFD9E3"), "bold")
+	cash_vb.add_child(cash_cap)
+
+	var cash_plate := _make_license_plate(cash_vb, Color("1D2126"), Color("E8EDF2"), Color("434B54"), Color("9AA4B0"), 16.0, 6.0)
+	cash_plate.name = "CashPlate"
+	cash_wrap.add_child(cash_plate)
 
 	var sub_spacer := Control.new()
 	sub_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1853,12 +1918,13 @@ func _build_shop_modal() -> void:
 		var name_l := Label.new()
 		name_l.text = str(cfg["name"])
 		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_style_label(name_l, 17, Color("232E35"), "display")
+		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_style_label(name_l, 14, Color("232E35"), "display")
 		top_line.add_child(name_l)
 
 		var lvl_l := Label.new()
 		lvl_l.text = "Lv. 1 / 10"
-		_style_label(lvl_l, 14, Color("4D606B"), "bold")
+		_style_label(lvl_l, 13, Color("4D606B"), "bold")
 		top_line.add_child(lvl_l)
 
 		var lvl_bar := ProgressBar.new()
@@ -1883,7 +1949,7 @@ func _build_shop_modal() -> void:
 		_style_label(desc_l, 14, Color("465863"), "medium")
 		info_vb.add_child(desc_l)
 
-		var buy_b := _make_button("Beli", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(124, 50), 16)
+		var buy_b := _make_button("Beli", Palette.UI_AMBER, Palette.UI_ESPRESSO, Vector2(116, 50), 15)
 		buy_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		buy_b.pressed.connect(_on_buy_upgrade_pressed.bind(upg_id))
 		row_hb.add_child(buy_b)
@@ -2789,7 +2855,7 @@ func set_debug_infinite_time(enabled: bool) -> void:
 	_last_timer_sec = -1
 	if timer_label != null and enabled:
 		timer_label.text = "∞"
-		timer_label.add_theme_color_override("font_color", Palette.UI_EMERALD_DARK)
+		timer_label.add_theme_color_override("font_color", Color("136F3A"))
 
 
 func _debug_set_status(msg: String) -> void:
@@ -3334,7 +3400,7 @@ func update_shift_timer(seconds_left: float) -> void:
 	if _debug_infinite_active:
 		if timer_label != null and timer_label.text != "∞":
 			timer_label.text = "∞"
-			timer_label.add_theme_color_override("font_color", Palette.UI_EMERALD_DARK)
+			timer_label.add_theme_color_override("font_color", Color("136F3A"))
 		return
 	var sec_int: int = maxi(0, int(ceil(seconds_left)))
 	if sec_int == _last_timer_sec:
@@ -3343,7 +3409,7 @@ func update_shift_timer(seconds_left: float) -> void:
 	var mins: int = sec_int / 60
 	var secs: int = sec_int % 60
 	timer_label.text = "%02d:%02d" % [mins, secs]
-	timer_label.add_theme_color_override("font_color", Palette.UI_CORAL if sec_int <= 10 else Palette.UI_ESPRESSO)
+	timer_label.add_theme_color_override("font_color", Color("B8251E") if sec_int <= 10 else Color("1D2126"))
 
 
 func update_turbo_button(cooldown_left: float, is_busy: bool) -> void:

@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://dibjnhctt4s3b"
-path="res://.godot/imported/Chewy-Regular.ttf-7fbe9726b1d56a78461f963c63bec559.fontdata"
+uid="uid://bc6hjy3wvy7dc"
+path="res://.godot/imported/RussoOne-Regular.ttf-6dfa1e4f3354d5ba40d0775191309a1f.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/Chewy-Regular.ttf"
-dest_files=["res://.godot/imported/Chewy-Regular.ttf-7fbe9726b1d56a78461f963c63bec559.fontdata"]
+source_file="res://assets/fonts/RussoOne-Regular.ttf"
+dest_files=["res://.godot/imported/RussoOne-Regular.ttf-6dfa1e4f3354d5ba40d0775191309a1f.fontdata"]
 
 [params]
 
