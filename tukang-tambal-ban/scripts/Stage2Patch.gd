@@ -31,7 +31,7 @@ func _ready() -> void:
 	set_process(false)
 
 
-func setup(base_bar_speed_px: float, day_speed_mult: float) -> void:
+func setup(base_bar_speed_px: float, day_speed_mult: float, vehicle_id: String = "V04") -> void:
 	var bar_w: float = _bar_rect().size.x
 	var effective_px_speed: float = base_bar_speed_px * day_speed_mult
 	_speed_norm_per_sec = effective_px_speed / maxf(180.0, bar_w)
@@ -45,7 +45,7 @@ func setup(base_bar_speed_px: float, day_speed_mult: float) -> void:
 	_cursor_dir = 1.0
 	_freeze_timer = 0.0
 	if workbench_3d != null:
-		workbench_3d.setup_stage2(_green_half_norm, _gold_half_norm)
+		workbench_3d.setup_stage2(_green_half_norm, _gold_half_norm, vehicle_id)
 		workbench_3d.update_stage2_state(_cursor_norm, false)
 	visible = true
 	set_process(true)

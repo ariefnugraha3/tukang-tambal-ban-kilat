@@ -26,6 +26,7 @@ var _active_stage: int = 0
 
 # --- Stage 1 (Buka Baut 3D) ---
 var _s1_wheel_pivot: Node3D = null
+var _s1_wheel_variants: Dictionary = {}
 var _s1_studs_mm_inst: MultiMeshInstance3D = null
 var _s1_studs_mm: MultiMesh = null
 var _s1_stud_local_pos: Array[Vector3] = []
@@ -50,6 +51,7 @@ var _s1_any_nut_flying: bool = false
 
 # --- Stage 2 (Tambal Ban & Alat Pres 3D) ---
 var _s2_tire_root: Node3D = null
+var _s2_tire_variants: Dictionary = {}
 var _s2_green_zone_mesh: MeshInstance3D = null
 var _s2_gold_zone_mesh: MeshInstance3D = null
 var _s2_press_carriage: Node3D = null
@@ -68,6 +70,8 @@ var _s2_is_frozen: bool = false
 var _s3_wheel_root: Node3D = null
 var _s3_tire_deform_pivot: Node3D = null
 var _s3_rim_rigid_pivot: Node3D = null
+var _s3_tire_variants: Dictionary = {}
+var _s3_rim_variants: Dictionary = {}
 var _s3_valve_anchor: Node3D = null
 var _s3_pump_root: Node3D = null
 var _s3_pump_handle_pivot: Node3D = null
@@ -87,7 +91,20 @@ var _s3_explode_t: float = 0.0
 var _s3_stroke_impulse: float = 0.0
 var _s3_hose_wave_energy: float = 0.0
 
+var _active_tire_kind: String = "car"
 var _anim_t: float = 0.0
+
+
+static func tire_kind_for_vehicle(vehicle_id: String) -> String:
+	match vehicle_id:
+		"V01":
+			return "bike"
+		"V02", "V03":
+			return "moto"
+		"V06":
+			return "truck"
+		_:
+			return "car"
 
 
 func _ready() -> void:
@@ -216,44 +233,9 @@ func _build_stage1_rig() -> void:
 	_s1_wheel_pivot.rotation_degrees = Vector3(14.0, 0.0, 0.0)
 	_stage1_group.add_child(_s1_wheel_pivot)
 
-	# 1. Bagian Karet Ban & Kaliper Rem (material matte bertekstur karet lembut)
-	var wheel_rubber := MeshInstance3D.new()
-	wheel_rubber.name = "WheelRubberMesh"
-	wheel_rubber.mesh = MeshFactory.get_or_build("wb_s1_wheel_rubber_v2", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.045, 0.0)), 0.34, 0.35, 0.016, Color("1E1916"), 24)
-		# Kaliper rem merah terakota mencengkeram sisi kiri cakram rem
-		b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.35), Vector3(-0.195, -0.006, -0.06)), Vector3(0.085, 0.048, 0.15), 0.016, Palette.TENT_BAJA_RED)
-		# Ban Karet 3D Berongga (Torus) dengan 20 Balok Tapak Ban Membulat Halus (tidak tajam/bergerigi!)
-		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.005, 0.0)), 0.285, 0.435, Palette.RUBBER_DARK)
-		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.035, 0.0)), 0.300, 0.392, Palette.RUBBER_HIGHLIGHT)
-		for lug_i: int in 20:
-			var ang: float = TAU * float(lug_i) / 20.0
-			var lug_xform := Transform3D(Basis(Vector3.UP, -ang), Vector3(cos(ang) * 0.422, 0.008, sin(ang) * 0.422))
-			b.add_rounded_slab(lug_xform, Vector3(0.042, 0.105, 0.052), 0.014, Palette.RUBBER_DARK)
-	)
-	wheel_rubber.material_override = Palette.mat_matte()
-	_s1_wheel_pivot.add_child(wheel_rubber)
-
-	# 2. Velg Alloy & Cakram Rem Logam Terpisah (material metal berkilau dengan kontras abu-perak jelas!)
-	var wheel_alloy := MeshInstance3D.new()
-	wheel_alloy.name = "WheelAlloyMesh"
-	wheel_alloy.mesh = MeshFactory.get_or_build("wb_s1_wheel_alloy_v2", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.024, 0.0)), 0.258, 0.258, 0.016, Color("8C857D"), 20)
-		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.015, 0.0)), 0.16, 0.24, Color("7A736C"))
-		# Bibir Velg Alloy & 5 Palang Velg 3D dengan kontras gunmetal-perak hangat
-		b.add_torus(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.036, 0.0)), 0.268, 0.306, Color("D2CBBF"))
-		for sp_i: int in 5:
-			var sa: float = TAU * float(sp_i) / 5.0 + 0.32
-			var sp_xform := Transform3D(Basis(Vector3.UP, -sa), Vector3(cos(sa) * 0.195, 0.024, sin(sa) * 0.195))
-			b.add_rounded_slab(sp_xform, Vector3(0.185, 0.034, 0.056), 0.012, Color("BCB4A8"))
-		# Hub Tengah Tempat Baut & Tutup As Roda Emas
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.020, 0.0)), 0.172, 0.184, 0.038, Color("A8A095"), 18)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.026, 0.0)), 0.155, 0.158, 0.032, Color("8D857C"), 18)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.046, 0.0)), 0.054, 0.060, 0.030, Palette.DARK_BROWN, 14)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.060, 0.0)), 0.036, 0.038, 0.014, Palette.ACCENT_GOLD, 14)
-	)
-	wheel_alloy.material_override = Palette.mat_metal()
-	_s1_wheel_pivot.add_child(wheel_alloy)
+	# Prebuild varian mobil sebagai default agar startup ringan; sepeda/motor/truk dibuat lazy saat dibutuhkan.
+	_ensure_s1_variant("car")
+	_select_s1_tire_kind("car")
 
 	# Mesh Drat Baut Baja, Mur Segi Enam Emas (Target), Krom (Idle), dan Merah (Error)
 	var stud_mesh: ArrayMesh = MeshFactory.get_or_build("wb_s1_stud", func(b: MeshFactory.MeshBuilder) -> void:
@@ -334,6 +316,441 @@ func _build_stage1_rig() -> void:
 	_s1_wrench_pivot.add_child(_s1_wrench_mesh)
 
 
+static func _append_realistic_tire_lathe(
+	b: MeshFactory.MeshBuilder,
+	xform: Transform3D,
+	r_in: float,
+	r_out: float,
+	half_w: float,
+	segs: int,
+	col_main: Color,
+	col_sheen: Color,
+	col_groove: Color
+) -> void:
+	var dr: float = r_out - r_in
+	var gd: float = clampf(dr * 0.085, 0.009, 0.014)
+	# Profil searah: bead bawah -> dinding bawah -> bahu & 3 alur hujan (+Y) -> dinding atas -> bead atas -> dalam (-Y)
+	var prof := PackedVector2Array([
+		Vector2(r_in, -half_w * 0.72),
+		Vector2(r_in + dr * 0.14, -half_w * 0.86),
+		Vector2(r_in + dr * 0.44, -half_w * 1.00),
+		Vector2(r_in + dr * 0.68, -half_w * 0.96),
+		Vector2(r_in + dr * 0.72, -half_w * 0.99),
+		Vector2(r_in + dr * 0.86, -half_w * 0.91),
+		Vector2(r_out - 0.008, -half_w * 0.77),
+		Vector2(r_out, -half_w * 0.60),
+		Vector2(r_out, -half_w * 0.36),
+		Vector2(r_out - gd, -half_w * 0.33),
+		Vector2(r_out - gd, -half_w * 0.25),
+		Vector2(r_out, -half_w * 0.22),
+		Vector2(r_out, -half_w * 0.055),
+		Vector2(r_out - gd, -half_w * 0.032),
+		Vector2(r_out - gd, half_w * 0.032),
+		Vector2(r_out, half_w * 0.055),
+		Vector2(r_out, half_w * 0.22),
+		Vector2(r_out - gd, half_w * 0.25),
+		Vector2(r_out - gd, half_w * 0.33),
+		Vector2(r_out, half_w * 0.36),
+		Vector2(r_out, half_w * 0.60),
+		Vector2(r_out - 0.008, half_w * 0.77),
+		Vector2(r_in + dr * 0.86, half_w * 0.91),
+		Vector2(r_in + dr * 0.72, half_w * 0.99),
+		Vector2(r_in + dr * 0.68, half_w * 0.96),
+		Vector2(r_in + dr * 0.44, half_w * 1.00),
+		Vector2(r_in + dr * 0.14, half_w * 0.86),
+		Vector2(r_in, half_w * 0.72),
+		Vector2(r_in, -half_w * 0.72),
+	])
+	var cols := PackedColorArray([
+		col_main, col_sheen, col_sheen, col_main, col_sheen, col_main, col_main,
+		col_main,
+		col_groove, col_groove, col_groove,
+		col_main,
+		col_groove, col_groove, col_groove,
+		col_main,
+		col_groove, col_groove, col_groove,
+		col_main,
+		col_main, col_sheen, col_main, col_sheen, col_sheen, col_main, col_main,
+		col_groove,
+	])
+	b.add_lathe(xform, prof, cols, segs)
+
+
+static func _append_alloy_rim_lathe(
+	b: MeshFactory.MeshBuilder,
+	xform: Transform3D,
+	r_barrel: float,
+	r_lip: float,
+	half_w: float,
+	segs: int,
+	col_lip: Color,
+	col_barrel: Color
+) -> void:
+	var r_mid: float = lerpf(r_barrel, r_lip, 0.45)
+	# Penampang bibir & barrel velg alloy melengkung halus (tanpa celah terhadap bead ban)
+	var prof := PackedVector2Array([
+		Vector2(r_barrel, -half_w * 0.85),
+		Vector2(r_lip, -half_w * 0.85),
+		Vector2(r_lip, -half_w * 0.62),
+		Vector2(r_mid, -half_w * 0.56),
+		Vector2(r_barrel, -half_w * 0.44),
+		Vector2(r_barrel, half_w * 0.42),
+		Vector2(r_mid, half_w * 0.56),
+		Vector2(r_lip, half_w * 0.64),
+		Vector2(r_lip, half_w * 0.88),
+		Vector2(r_mid + (r_lip - r_mid) * 0.45, half_w * 0.96),
+		Vector2(r_barrel + (r_mid - r_barrel) * 0.55, half_w * 0.94),
+		Vector2(r_barrel, half_w * 0.72),
+		Vector2(r_barrel, -half_w * 0.85),
+	])
+	var cols := PackedColorArray([
+		col_barrel, col_barrel, col_lip, col_barrel, col_barrel, col_barrel,
+		col_lip, col_lip, col_lip, col_lip, col_barrel, col_barrel,
+	])
+	b.add_lathe(xform, prof, cols, segs)
+
+
+static func _append_extruded_tire_x(
+	b: MeshFactory.MeshBuilder,
+	x_min: float,
+	x_max: float,
+	prof_zy: PackedVector2Array,
+	seg_colors: PackedColorArray,
+	cap_col: Color,
+	liner_col: Color
+) -> void:
+	var n_pts: int = prof_zy.size()
+	if n_pts < 3:
+		return
+	var seg_normals: Array[Vector2] = []
+	for i: int in n_pts - 1:
+		var dp: Vector2 = prof_zy[i + 1] - prof_zy[i]
+		# Profil berjalan kiri (-Z) -> atas (+Y) -> kanan (+Z) sehingga normal luar = (-dp.y, dp.x)
+		var n2 := Vector2(-dp.y, dp.x)
+		n2 = Vector2.UP if n2.length_squared() < 1e-8 else n2.normalized()
+		seg_normals.append(n2)
+
+	for i: int in n_pts - 1:
+		var p0: Vector2 = prof_zy[i]
+		var p1: Vector2 = prof_zy[i + 1]
+		var n_s: Vector2 = seg_normals[i]
+		var n_a: Vector2 = n_s
+		var n_b: Vector2 = n_s
+		if i > 0 and absf(seg_normals[i - 1].angle_to(n_s)) < deg_to_rad(38.0):
+			n_a = (seg_normals[i - 1] + n_s).normalized()
+		if i < n_pts - 2 and absf(n_s.angle_to(seg_normals[i + 1])) < deg_to_rad(38.0):
+			n_b = (n_s + seg_normals[i + 1]).normalized()
+		var col: Color = seg_colors[mini(i, seg_colors.size() - 1)]
+		var na3 := Vector3(0.0, n_a.y, n_a.x)
+		var nb3 := Vector3(0.0, n_b.y, n_b.x)
+		b.add_quad(
+			Vector3(x_min, p0.y, p0.x), Vector3(x_max, p0.y, p0.x),
+			Vector3(x_max, p1.y, p1.x), Vector3(x_min, p1.y, p1.x),
+			na3, na3, nb3, nb3, col
+		)
+
+	# Tutup potongan samping kiri & kanan + lapisan liner tipis bagian dalam ban
+	var z_center: float = (prof_zy[0].x + prof_zy[n_pts - 1].x) * 0.5
+	var y_base: float = prof_zy[0].y
+	for side: float in [-1.0, 1.0]:
+		var x_pos: float = x_min if side < 0.0 else x_max
+		var n_cap := Vector3(side, 0.0, 0.0)
+		var c_pt := Vector3(x_pos, y_base, z_center)
+		for i: int in n_pts - 1:
+			var a := Vector3(x_pos, prof_zy[i].y, prof_zy[i].x)
+			var c_v := Vector3(x_pos, prof_zy[i + 1].y, prof_zy[i + 1].x)
+			b.add_tri(c_pt, a, c_v, n_cap, n_cap, n_cap, cap_col)
+		# Liner dalam mengikuti lebar penampang ban agar tidak mencuat pada ban sepeda/motor yang ramping
+		var liner_d: float = maxf(0.06, absf(prof_zy[n_pts - 1].x - prof_zy[0].x) * 0.72)
+		b.add_box(Transform3D(Basis.IDENTITY, Vector3(x_pos + side * 0.002, y_base + 0.012, z_center)), Vector3(0.004, 0.016, liner_d), liner_col)
+
+
+static func _append_bike_tire_lathe(
+	b: MeshFactory.MeshBuilder,
+	xform: Transform3D,
+	r_in: float,
+	r_out: float,
+	half_w: float,
+	segs: int,
+	col_rubber: Color,
+	col_skinwall: Color,
+	col_groove: Color
+) -> void:
+	var dr: float = r_out - r_in
+	var gd: float = clampf(dr * 0.12, 0.005, 0.009)
+	# Ban sepeda tipis klasik bergaris skinwall krem-cokelat (khas onthel Indonesia)
+	var prof := PackedVector2Array([
+		Vector2(r_in, -half_w * 0.65),
+		Vector2(r_in + dr * 0.35, -half_w * 0.92),
+		Vector2(r_in + dr * 0.62, -half_w * 0.98),
+		Vector2(r_in + dr * 0.85, -half_w * 0.78),
+		Vector2(r_out, -half_w * 0.34),
+		Vector2(r_out - gd, -half_w * 0.24),
+		Vector2(r_out - gd, -half_w * 0.14),
+		Vector2(r_out, -half_w * 0.08),
+		Vector2(r_out, half_w * 0.08),
+		Vector2(r_out - gd, half_w * 0.14),
+		Vector2(r_out - gd, half_w * 0.24),
+		Vector2(r_out, half_w * 0.34),
+		Vector2(r_in + dr * 0.85, half_w * 0.78),
+		Vector2(r_in + dr * 0.62, half_w * 0.98),
+		Vector2(r_in + dr * 0.35, half_w * 0.92),
+		Vector2(r_in, half_w * 0.65),
+		Vector2(r_in, -half_w * 0.65),
+	])
+	var cols := PackedColorArray([
+		col_skinwall, col_skinwall, col_rubber, col_rubber,
+		col_groove, col_groove, col_rubber,
+		col_rubber,
+		col_rubber, col_groove, col_groove,
+		col_rubber, col_rubber, col_skinwall, col_skinwall,
+		col_groove,
+	])
+	b.add_lathe(xform, prof, cols, segs)
+
+
+static func _append_motorcycle_tire_lathe(
+	b: MeshFactory.MeshBuilder,
+	xform: Transform3D,
+	r_in: float,
+	r_out: float,
+	half_w: float,
+	segs: int,
+	col_main: Color,
+	col_sheen: Color,
+	col_groove: Color
+) -> void:
+	var dr: float = r_out - r_in
+	var gd: float = clampf(dr * 0.10, 0.008, 0.012)
+	# Ban motor sport membulat di puncak dengan 1 alur hujan tengah yang tegas
+	var prof := PackedVector2Array([
+		Vector2(r_in, -half_w * 0.70),
+		Vector2(r_in + dr * 0.22, -half_w * 0.94),
+		Vector2(r_in + dr * 0.56, -half_w * 1.00),
+		Vector2(r_in + dr * 0.80, -half_w * 0.84),
+		Vector2(r_out - 0.014, -half_w * 0.54),
+		Vector2(r_out - 0.004, -half_w * 0.22),
+		Vector2(r_out, -half_w * 0.075),
+		Vector2(r_out - gd, -half_w * 0.042),
+		Vector2(r_out - gd, half_w * 0.042),
+		Vector2(r_out, half_w * 0.075),
+		Vector2(r_out - 0.004, half_w * 0.22),
+		Vector2(r_out - 0.014, half_w * 0.54),
+		Vector2(r_in + dr * 0.80, half_w * 0.84),
+		Vector2(r_in + dr * 0.56, half_w * 1.00),
+		Vector2(r_in + dr * 0.22, half_w * 0.94),
+		Vector2(r_in, half_w * 0.70),
+		Vector2(r_in, -half_w * 0.70),
+	])
+	var cols := PackedColorArray([
+		col_main, col_sheen, col_main, col_sheen, col_main, col_main,
+		col_groove, col_groove, col_groove,
+		col_main, col_main, col_sheen, col_main, col_sheen, col_main,
+		col_groove,
+	])
+	b.add_lathe(xform, prof, cols, segs)
+
+
+static func _append_truck_tire_lathe(
+	b: MeshFactory.MeshBuilder,
+	xform: Transform3D,
+	r_in: float,
+	r_out: float,
+	half_w: float,
+	segs: int,
+	col_main: Color,
+	col_sheen: Color,
+	col_groove: Color
+) -> void:
+	var dr: float = r_out - r_in
+	var gd: float = clampf(dr * 0.09, 0.011, 0.016)
+	# Ban truk niaga berdinding tebal, bahu lebih kotak/datar, dan 4 alur hujan dalam
+	var prof := PackedVector2Array([
+		Vector2(r_in, -half_w * 0.78),
+		Vector2(r_in + dr * 0.14, -half_w * 0.92),
+		Vector2(r_in + dr * 0.48, -half_w * 1.00),
+		Vector2(r_in + dr * 0.82, -half_w * 0.96),
+		Vector2(r_out - 0.006, -half_w * 0.86),
+		Vector2(r_out, -half_w * 0.72),
+		Vector2(r_out, -half_w * 0.50),
+		Vector2(r_out - gd, -half_w * 0.47),
+		Vector2(r_out - gd, -half_w * 0.39),
+		Vector2(r_out, -half_w * 0.36),
+		Vector2(r_out, -half_w * 0.20),
+		Vector2(r_out - gd, -half_w * 0.17),
+		Vector2(r_out - gd, -half_w * 0.10),
+		Vector2(r_out, -half_w * 0.07),
+		Vector2(r_out, half_w * 0.07),
+		Vector2(r_out - gd, half_w * 0.10),
+		Vector2(r_out - gd, half_w * 0.17),
+		Vector2(r_out, half_w * 0.20),
+		Vector2(r_out, half_w * 0.36),
+		Vector2(r_out - gd, half_w * 0.39),
+		Vector2(r_out - gd, half_w * 0.47),
+		Vector2(r_out, half_w * 0.50),
+		Vector2(r_out, half_w * 0.72),
+		Vector2(r_out - 0.006, half_w * 0.86),
+		Vector2(r_in + dr * 0.82, half_w * 0.96),
+		Vector2(r_in + dr * 0.48, half_w * 1.00),
+		Vector2(r_in + dr * 0.14, half_w * 0.92),
+		Vector2(r_in, half_w * 0.78),
+		Vector2(r_in, -half_w * 0.78),
+	])
+	var cols := PackedColorArray([
+		col_main, col_sheen, col_sheen, col_main, col_main,
+		col_main,
+		col_groove, col_groove, col_groove,
+		col_main,
+		col_groove, col_groove, col_groove,
+		col_main,
+		col_groove, col_groove, col_groove,
+		col_main,
+		col_groove, col_groove, col_groove,
+		col_main,
+		col_main, col_main, col_sheen, col_sheen, col_main,
+		col_groove,
+	])
+	b.add_lathe(xform, prof, cols, segs)
+
+
+func _ensure_s1_variant(kind: String) -> Node3D:
+	if _s1_wheel_variants.has(kind):
+		return _s1_wheel_variants[kind] as Node3D
+	var holder := Node3D.new()
+	holder.name = "S1WheelVariant_" + kind
+	holder.visible = false
+	_s1_wheel_pivot.add_child(holder)
+
+	var tire_main := Color("2A2E33")
+	var tire_sheen := Color("3A4048")
+	var tire_groove := Color("181B1F")
+
+	var wheel_rubber := MeshInstance3D.new()
+	wheel_rubber.name = "WheelRubberMesh"
+	wheel_rubber.material_override = Palette.mat_matte()
+	var wheel_alloy := MeshInstance3D.new()
+	wheel_alloy.name = "WheelAlloyMesh"
+	wheel_alloy.material_override = Palette.mat_metal()
+
+	match kind:
+		"bike":
+			wheel_rubber.mesh = MeshFactory.get_or_build("wb_s1_rubber_bike_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.026, 0.0)), 0.34, 0.34, 0.010, Color("1A1D21"), 32)
+				_append_bike_tire_lathe(b, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.012, 0.0)), 0.354, 0.422, 0.032, 36, tire_main, Color("C4A373"), tire_groove)
+			)
+			wheel_alloy.mesh = MeshFactory.get_or_build("wb_s1_alloy_bike_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				_append_alloy_rim_lathe(b, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.012, 0.0)), 0.336, 0.360, 0.028, 36, Color("E3E8EE"), Color("9AA3AC"))
+				for sp_i: int in 16:
+					var sa: float = TAU * float(sp_i) / 16.0
+					var sp_pos := Vector3(cos(sa) * 0.198, 0.020, sin(sa) * 0.198)
+					b.add_cylinder(Transform3D(Basis(Vector3.UP, -sa) * Basis(Vector3.FORWARD, PI * 0.5), sp_pos), 0.004, 0.004, 0.285, Color("E3E8EE"), 6)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.026, 0.0)), 0.160, 0.168, 0.024, Color("B5BDC6"), 24)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.044, 0.0)), 0.036, 0.040, 0.026, Color("6B737C"), 18)
+			)
+		"moto":
+			wheel_rubber.mesh = MeshFactory.get_or_build("wb_s1_rubber_moto_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.040, 0.0)), 0.312, 0.312, 0.012, Color("1A1D21"), 36)
+				b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.10), Vector3(-0.188, -0.012, 0.0)), Vector3(0.056, 0.034, 0.108), 0.012, Color("D99B26"))
+				_append_motorcycle_tire_lathe(b, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.008, 0.0)), 0.308, 0.422, 0.056, 36, tire_main, tire_sheen, tire_groove)
+				for sipe_i: int in 20:
+					var ang: float = TAU * float(sipe_i) / 20.0
+					var sr: float = 0.376
+					b.add_box(Transform3D(Basis(Vector3.UP, -ang + 0.48), Vector3(cos(ang) * sr, 0.056, sin(ang) * sr)), Vector3(0.032, 0.002, 0.007), tire_groove)
+			)
+			wheel_alloy.mesh = MeshFactory.get_or_build("wb_s1_alloy_moto_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				var dark_rim := Color("2E343B")
+				var rim_lip := Color("DCE2E8")
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.022, 0.0)), 0.214, 0.214, 0.012, Color("9AA3AC"), 32)
+				_append_alloy_rim_lathe(b, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.008, 0.0)), 0.278, 0.316, 0.052, 36, rim_lip, dark_rim)
+				# 6 palang sport motor hitam ramping dengan lis perak di tengah
+				for sp_i: int in 6:
+					var sa: float = TAU * float(sp_i) / 6.0 + 0.26
+					var sp_b := Basis(Vector3.UP, -sa) * Basis(Vector3.FORWARD, 0.04)
+					b.add_rounded_slab(Transform3D(sp_b, Vector3(cos(sa) * 0.222, 0.024, sin(sa) * 0.222)), Vector3(0.150, 0.018, 0.028), 0.006, dark_rim)
+					b.add_rounded_slab(Transform3D(sp_b, Vector3(cos(sa) * 0.226, 0.033, sin(sa) * 0.226)), Vector3(0.122, 0.004, 0.010), 0.002, rim_lip)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.022, 0.0)), 0.168, 0.172, 0.030, dark_rim, 28)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.038, 0.0)), 0.056, 0.062, 0.018, Color("20242A"), 20)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.048, 0.0)), 0.032, 0.034, 0.010, Color("D94B3D"), 20)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -0.5), Vector3(0.284, 0.046, 0.0)), 0.007, 0.009, 0.028, Palette.ACCENT_GOLD, 10)
+			)
+		"truck":
+			wheel_rubber.mesh = MeshFactory.get_or_build("wb_s1_rubber_truck_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.064, 0.0)), 0.256, 0.256, 0.016, Color("1A1D21"), 36)
+				# Ban truk engkel tebal, bahu lebih kotak, 4 alur hujan dalam & tapak bahu kokoh
+				_append_truck_tire_lathe(b, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.002, 0.0)), 0.246, 0.448, 0.118, 36, Color("24272B"), Color("343940"), Color("15171A"))
+				for lug_i: int in 20:
+					var ang: float = TAU * float(lug_i) / 20.0
+					b.add_box(Transform3D(Basis(Vector3.UP, -ang), Vector3(cos(ang) * 0.402, 0.115, sin(ang) * 0.402)), Vector3(0.034, 0.002, 0.014), Color("15171A"))
+			)
+			wheel_alloy.mesh = MeshFactory.get_or_build("wb_s1_alloy_truck_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				var steel_disc := Color("6E7884")
+				var steel_lip := Color("9AA4B0")
+				var hub_dark := Color("30353C")
+				# Velg kaleng baja tebal khas Truk Engkel (tanpa palang tipis)
+				_append_alloy_rim_lathe(b, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.002, 0.0)), 0.214, 0.258, 0.088, 36, steel_lip, Color("4D555E"))
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.018, 0.0)), 0.228, 0.236, 0.026, steel_disc, 36)
+				# 6 lubang ventilasi velg truk gelap tepat di tengah antara ke-6 baut roda
+				for hi: int in 6:
+					var ha: float = TAU * float(hi) / 6.0
+					b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(cos(ha) * 0.194, 0.032, sin(ha) * 0.194)), 0.025, 0.027, 0.008, Color("1A1D21"), 14)
+				# Tromol hub tengah truk besar + cincin 6 baut
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.026, 0.0)), 0.168, 0.174, 0.024, Color("58616B"), 28)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.056, 0.0)), 0.072, 0.080, 0.054, hub_dark, 20)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.084, 0.0)), 0.054, 0.060, 0.012, steel_lip, 18)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -0.45), Vector3(0.224, 0.066, 0.0)), 0.009, 0.011, 0.034, Palette.ACCENT_GOLD, 10)
+			)
+		_:
+			wheel_rubber.mesh = MeshFactory.get_or_build("wb_s1_wheel_rubber_v3", func(b: MeshFactory.MeshBuilder) -> void:
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.048, 0.0)), 0.292, 0.292, 0.014, Color("1A1D21"), 36)
+				b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.12), Vector3(-0.205, -0.014, 0.0)), Vector3(0.068, 0.040, 0.135), 0.014, Color("C84337"))
+				b.add_rounded_slab(Transform3D(Basis(Vector3.UP, 0.12), Vector3(-0.205, 0.008, 0.0)), Vector3(0.050, 0.012, 0.095), 0.005, Color("A3352B"))
+				_append_realistic_tire_lathe(b, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.006, 0.0)), 0.284, 0.432, 0.088, 36, tire_main, tire_sheen, tire_groove)
+				for sipe_i: int in 24:
+					var ang: float = TAU * float(sipe_i) / 24.0
+					b.add_box(Transform3D(Basis(Vector3.UP, -ang + 0.18), Vector3(cos(ang) * 0.398, 0.088, sin(ang) * 0.398)), Vector3(0.036, 0.002, 0.008), tire_groove)
+			)
+			wheel_alloy.mesh = MeshFactory.get_or_build("wb_s1_wheel_alloy_v3", func(b: MeshFactory.MeshBuilder) -> void:
+				var rim_lip := Color("DCE2E8")
+				var rim_spoke := Color("C2CAD3")
+				var rim_barrel := Color("636B74")
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.026, 0.0)), 0.240, 0.240, 0.014, Color("9BA3AC"), 36)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.024, 0.0)), 0.190, 0.190, 0.016, Color("848D96"), 36)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, -0.022, 0.0)), 0.160, 0.160, 0.018, Color("6B737C"), 32)
+				_append_alloy_rim_lathe(b, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.006, 0.0)), 0.246, 0.294, 0.072, 36, rim_lip, rim_barrel)
+				for sp_i: int in 5:
+					var sa: float = TAU * float(sp_i) / 5.0 + 0.32
+					var sp_b := Basis(Vector3.UP, -sa) * Basis(Vector3.FORWARD, 0.06)
+					b.add_rounded_slab(Transform3D(sp_b, Vector3(cos(sa) * 0.205, 0.026, sin(sa) * 0.205)), Vector3(0.156, 0.022, 0.052), 0.008, rim_spoke)
+					b.add_rounded_slab(Transform3D(sp_b, Vector3(cos(sa) * 0.208, 0.036, sin(sa) * 0.208)), Vector3(0.132, 0.006, 0.020), 0.002, rim_lip)
+				var hub_prof := PackedVector2Array([
+					Vector2(0.000, 0.018), Vector2(0.174, 0.018), Vector2(0.174, 0.034),
+					Vector2(0.162, 0.040), Vector2(0.072, 0.040), Vector2(0.062, 0.044),
+					Vector2(0.058, 0.058), Vector2(0.046, 0.064), Vector2(0.000, 0.064),
+				])
+				var hub_cols := PackedColorArray([
+					Color("8E97A1"), Color("A7B0B9"), Color("C2CAD3"), Color("99A2AC"),
+					Color("2D333B"), Color("2D333B"), Color("3B434D"), Color("2D333B"),
+				])
+				b.add_lathe(Transform3D(Basis.IDENTITY, Vector3.ZERO), hub_prof, hub_cols, 32)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.066, 0.0)), 0.035, 0.037, 0.010, Palette.ACCENT_GOLD, 24)
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -0.5), Vector3(0.256, 0.056, 0.0)), 0.008, 0.010, 0.032, Palette.ACCENT_GOLD, 10)
+			)
+
+	holder.add_child(wheel_rubber)
+	holder.add_child(wheel_alloy)
+	_s1_wheel_variants[kind] = holder
+	return holder
+
+
+func _select_s1_tire_kind(kind: String) -> void:
+	_active_tire_kind = kind
+	var active_node: Node3D = _ensure_s1_variant(kind)
+	for k: String in _s1_wheel_variants.keys():
+		var n: Node3D = _s1_wheel_variants[k] as Node3D
+		if n != null:
+			n.visible = (n == active_node)
+
+
 static func _build_hex_nut_mesh(key: String, top_col: Color, side_col: Color) -> ArrayMesh:
 	return MeshFactory.get_or_build(key, func(b: MeshFactory.MeshBuilder) -> void:
 		# Cincin washer bawah + prisma segi enam (6 sisi) + mahkota mur
@@ -343,8 +760,9 @@ static func _build_hex_nut_mesh(key: String, top_col: Color, side_col: Color) ->
 	)
 
 
-func setup_stage1(bolt_count: int) -> void:
+func setup_stage1(bolt_count: int, vehicle_id: String = "V04") -> void:
 	set_active_stage_3d(1)
+	_select_s1_tire_kind(tire_kind_for_vehicle(vehicle_id))
 	_s1_total_bolts = clampi(bolt_count, 2, MAX_BOLTS)
 	_s1_next_idx = 0
 	_s1_wrench_spin_vel = 0.0
@@ -453,46 +871,32 @@ func _build_stage2_rig() -> void:
 
 	# Genangan air sabun bening di sekitar lubang paku bocor agar gelembung udara tampak nyata!
 	var soap_ring := MeshInstance3D.new()
-	soap_ring.mesh = MeshFactory.get_glow_disc(16, 0.085, Color("BCE8F5"), 0.52)
+	soap_ring.mesh = MeshFactory.get_glow_disc(20, 0.080, Color("BCE8F5"), 0.50)
 	soap_ring.material_override = Palette.mat_unshaded_alpha()
-	soap_ring.position = Vector3(0.0, 0.172, 0.04)
+	soap_ring.position = Vector3(0.0, 0.167, 0.04)
 	soap_ring.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	_s2_tire_root.add_child(soap_ring)
 
-	# Landasan Besi & Penampang Ban Karet 3D dengan Lubang Paku Bocor
-	var tire_section := MeshInstance3D.new()
-	tire_section.name = "TireSectionMesh3D"
-	tire_section.mesh = MeshFactory.get_or_build("wb_s2_tire_anvil", func(b: MeshFactory.MeshBuilder) -> void:
-		# Landasan paron besi di bawah ban
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.03, 0.02)), Vector3(1.04, 0.06, 0.34), 0.015, Palette.STEEL_GRAY)
-		# Tiang gawang Alat Pres C-Clamp di kiri & kanan beserta palang rel atas
+	# Landasan Paron Besi & Tiang Gawang Alat Pres C-Clamp (dipakai bersama oleh semua jenis ban)
+	var anvil_frame := MeshInstance3D.new()
+	anvil_frame.name = "AnvilFrameMesh3D"
+	anvil_frame.mesh = MeshFactory.get_or_build("wb_s2_anvil_frame_v1", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.03, 0.02)), Vector3(1.04, 0.06, 0.42), 0.014, Palette.STEEL_GRAY)
 		b.add_box(Transform3D(Basis.IDENTITY, Vector3(-0.52, 0.24, -0.06)), Vector3(0.06, 0.46, 0.08), Palette.DARK_BROWN)
 		b.add_box(Transform3D(Basis.IDENTITY, Vector3(0.52, 0.24, -0.06)), Vector3(0.06, 0.46, 0.08), Palette.DARK_BROWN)
 		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.45, -0.03)), Vector3(1.12, 0.05, 0.12), 0.012, Palette.STEEL_GRAY)
-
-		# Batang Ban Karet Tebal Melintang di Atas Landasan
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.10, 0.04)), Vector3(0.98, 0.11, 0.30), 0.035, Palette.RUBBER_DARK)
-		b.add_rounded_slab(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.135, 0.04)), Vector3(0.94, 0.05, 0.24), 0.015, Palette.RUBBER_HIGHLIGHT)
-
-		# Balok alur tapak ban timbul (Tread Blocks 3D)
-		for t_i: int in 10:
-			var tx: float = -0.42 + float(t_i) * 0.093
-			if absf(tx) > 0.12:
-				b.add_box(Transform3D(Basis(Vector3.UP, 0.28), Vector3(tx, 0.162, -0.03)), Vector3(0.042, 0.016, 0.09), Palette.RUBBER_DARK)
-				b.add_box(Transform3D(Basis(Vector3.UP, -0.28), Vector3(tx, 0.162, 0.11)), Vector3(0.042, 0.016, 0.09), Palette.RUBBER_DARK)
-
-		# Kawah Lubang Bocor Bekas Paku di tengah ban (x = 0)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.164, 0.04)), 0.042, 0.048, 0.012, Color("1A1412"), 12)
-		b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.168, 0.04)), 0.022, 0.022, 0.014, Color("0D0A09"), 10)
 	)
-	tire_section.material_override = Palette.mat_matte()
-	_s2_tire_root.add_child(tire_section)
+	anvil_frame.material_override = Palette.mat_metal()
+	_s2_tire_root.add_child(anvil_frame)
 
-	# Lapisan Zona Hijau (Olesan Lem Karet Aman) & Zona Emas (Inti Sempurna) di atas permukaan ban 3D
+	_ensure_s2_variant("car")
+	_select_s2_tire_kind("car")
+
+	# Lapisan Zona Hijau (Olesan Lem Karet Aman) & Zona Emas (Inti Sempurna) pas di rib tengah ban 3D
 	_s2_green_zone_mesh = MeshInstance3D.new()
 	_s2_green_zone_mesh.name = "GlueGreenZone3D"
-	_s2_green_zone_mesh.mesh = MeshFactory.get_or_build("wb_s2_green_zone", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(1.0, 0.012, 0.21), 0.004, Palette.UI_EMERALD)
+	_s2_green_zone_mesh.mesh = MeshFactory.get_or_build("wb_s2_green_zone_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(1.0, 0.008, 0.112), 0.003, Palette.UI_EMERALD)
 	)
 	_s2_green_zone_mesh.material_override = Palette.mat_matte()
 	_s2_green_zone_mesh.position = Vector3(0.0, 0.160, 0.04)
@@ -500,11 +904,11 @@ func _build_stage2_rig() -> void:
 
 	_s2_gold_zone_mesh = MeshInstance3D.new()
 	_s2_gold_zone_mesh.name = "GlueGoldZone3D"
-	_s2_gold_zone_mesh.mesh = MeshFactory.get_or_build("wb_s2_gold_zone", func(b: MeshFactory.MeshBuilder) -> void:
-		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(1.0, 0.015, 0.22), 0.004, Palette.ACCENT_GOLD)
+	_s2_gold_zone_mesh.mesh = MeshFactory.get_or_build("wb_s2_gold_zone_v2", func(b: MeshFactory.MeshBuilder) -> void:
+		b.add_rounded_slab(Transform3D.IDENTITY, Vector3(1.0, 0.010, 0.116), 0.003, Palette.ACCENT_GOLD)
 	)
 	_s2_gold_zone_mesh.material_override = Palette.mat_lamp()
-	_s2_gold_zone_mesh.position = Vector3(0.0, 0.162, 0.04)
+	_s2_gold_zone_mesh.position = Vector3(0.0, 0.161, 0.04)
 	_s2_tire_root.add_child(_s2_gold_zone_mesh)
 
 	# Gelembung Udara Bocor 3D yang naik dari lubang ban (1 MultiMesh = 1 draw call!)
@@ -568,8 +972,163 @@ func _build_stage2_rig() -> void:
 	_s2_press_plunger.add_child(_s2_patch_mesh)
 
 
-func setup_stage2(green_half_norm: float, gold_half_norm: float) -> void:
+func _ensure_s2_variant(kind: String) -> MeshInstance3D:
+	if _s2_tire_variants.has(kind):
+		return _s2_tire_variants[kind] as MeshInstance3D
+	var mi := MeshInstance3D.new()
+	mi.name = "TireSectionMesh3D_" + kind
+	mi.material_override = Palette.mat_matte()
+	mi.visible = false
+	var tire_main := Color("2A2E33")
+	var tire_sheen := Color("3A4048")
+	var tire_groove := Color("171A1E")
+	var zc: float = 0.04
+
+	match kind:
+		"bike":
+			mi.mesh = MeshFactory.get_or_build("wb_s2_tire_bike_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				var skinwall := Color("C4A373")
+				var prof := PackedVector2Array([
+					Vector2(zc - 0.068, 0.058), Vector2(zc - 0.078, 0.088),
+					Vector2(zc - 0.076, 0.122), Vector2(zc - 0.060, 0.149),
+					Vector2(zc - 0.040, 0.158), Vector2(zc - 0.035, 0.149),
+					Vector2(zc - 0.026, 0.149), Vector2(zc - 0.022, 0.158),
+					Vector2(zc + 0.022, 0.158), Vector2(zc + 0.026, 0.149),
+					Vector2(zc + 0.035, 0.149), Vector2(zc + 0.040, 0.158),
+					Vector2(zc + 0.060, 0.149), Vector2(zc + 0.076, 0.122),
+					Vector2(zc + 0.078, 0.088), Vector2(zc + 0.068, 0.058),
+				])
+				var cols := PackedColorArray([
+					skinwall, skinwall, tire_main, tire_main,
+					tire_groove, tire_groove, tire_groove,
+					tire_main,
+					tire_groove, tire_groove, tire_groove,
+					tire_main, tire_main, skinwall, skinwall,
+				])
+				_append_extruded_tire_x(b, -0.49, 0.49, prof, cols, tire_main, Color("8C7657"))
+				for t_i: int in 18:
+					var tx: float = -0.45 + float(t_i) * 0.053
+					b.add_box(Transform3D(Basis(Vector3.UP, 0.42), Vector3(tx, 0.155, zc - 0.048)), Vector3(0.008, 0.002, 0.022), tire_groove)
+					b.add_box(Transform3D(Basis(Vector3.UP, -0.42), Vector3(tx, 0.155, zc + 0.048)), Vector3(0.008, 0.002, 0.022), tire_groove)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1645, zc)), 0.028, 0.034, 0.010, Color("1A1C1F"), 16)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1665, zc)), 0.015, 0.015, 0.010, Color("0A0B0D"), 14)
+			)
+		"moto":
+			mi.mesh = MeshFactory.get_or_build("wb_s2_tire_moto_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				var prof := PackedVector2Array([
+					Vector2(zc - 0.106, 0.058), Vector2(zc - 0.120, 0.088),
+					Vector2(zc - 0.118, 0.122), Vector2(zc - 0.098, 0.147),
+					Vector2(zc - 0.068, 0.156), Vector2(zc - 0.062, 0.144),
+					Vector2(zc - 0.050, 0.144), Vector2(zc - 0.045, 0.158),
+					Vector2(zc + 0.045, 0.158), Vector2(zc + 0.050, 0.144),
+					Vector2(zc + 0.062, 0.144), Vector2(zc + 0.068, 0.156),
+					Vector2(zc + 0.098, 0.147), Vector2(zc + 0.118, 0.122),
+					Vector2(zc + 0.120, 0.088), Vector2(zc + 0.106, 0.058),
+				])
+				var cols := PackedColorArray([
+					tire_main, tire_sheen, tire_main, tire_sheen,
+					tire_groove, tire_groove, tire_groove,
+					tire_main,
+					tire_groove, tire_groove, tire_groove,
+					tire_sheen, tire_main, tire_sheen, tire_main,
+				])
+				_append_extruded_tire_x(b, -0.49, 0.49, prof, cols, tire_main, Color("4A5058"))
+				for t_i: int in 14:
+					var tx: float = -0.45 + float(t_i) * 0.069
+					b.add_box(Transform3D(Basis(Vector3.UP, 0.56), Vector3(tx, 0.155, zc - 0.082)), Vector3(0.009, 0.002, 0.040), tire_groove)
+					b.add_box(Transform3D(Basis(Vector3.UP, -0.56), Vector3(tx, 0.155, zc + 0.082)), Vector3(0.009, 0.002, 0.040), tire_groove)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1645, zc)), 0.032, 0.038, 0.010, Color("1A1C1F"), 16)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1665, zc)), 0.017, 0.017, 0.010, Color("0A0B0D"), 14)
+			)
+		"truck":
+			mi.mesh = MeshFactory.get_or_build("wb_s2_tire_truck_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				var tk_main := Color("24272B")
+				var tk_sheen := Color("343940")
+				var tk_groove := Color("141619")
+				var prof := PackedVector2Array([
+					Vector2(zc - 0.194, 0.058), Vector2(zc - 0.204, 0.088),
+					Vector2(zc - 0.204, 0.128), Vector2(zc - 0.194, 0.152),
+					Vector2(zc - 0.146, 0.158), Vector2(zc - 0.140, 0.140),
+					Vector2(zc - 0.122, 0.140), Vector2(zc - 0.116, 0.158),
+					Vector2(zc - 0.084, 0.158), Vector2(zc - 0.078, 0.140),
+					Vector2(zc - 0.062, 0.140), Vector2(zc - 0.056, 0.158),
+					Vector2(zc + 0.056, 0.158), Vector2(zc + 0.062, 0.140),
+					Vector2(zc + 0.078, 0.140), Vector2(zc + 0.084, 0.158),
+					Vector2(zc + 0.116, 0.158), Vector2(zc + 0.122, 0.140),
+					Vector2(zc + 0.140, 0.140), Vector2(zc + 0.146, 0.158),
+					Vector2(zc + 0.194, 0.152), Vector2(zc + 0.204, 0.128),
+					Vector2(zc + 0.204, 0.088), Vector2(zc + 0.194, 0.058),
+				])
+				var cols := PackedColorArray([
+					tk_main, tk_sheen, tk_main, tk_sheen,
+					tk_groove, tk_groove, tk_groove, tk_main,
+					tk_groove, tk_groove, tk_groove, tk_main,
+					tk_groove, tk_groove, tk_groove, tk_main,
+					tk_groove, tk_groove, tk_groove,
+					tk_sheen, tk_main, tk_sheen, tk_main,
+				])
+				_append_extruded_tire_x(b, -0.49, 0.49, prof, cols, tk_main, Color("4A5058"))
+				for t_i: int in 14:
+					var tx: float = -0.45 + float(t_i) * 0.069
+					b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx, 0.156, zc - 0.170)), Vector3(0.016, 0.003, 0.044), tk_groove)
+					b.add_box(Transform3D(Basis.IDENTITY, Vector3(tx, 0.156, zc + 0.170)), Vector3(0.016, 0.003, 0.044), tk_groove)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1645, zc)), 0.040, 0.046, 0.010, Color("1A1C1F"), 18)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1665, zc)), 0.022, 0.022, 0.010, Color("0A0B0D"), 14)
+			)
+		_:
+			mi.mesh = MeshFactory.get_or_build("wb_s2_tire_car_v2", func(b: MeshFactory.MeshBuilder) -> void:
+				var prof_zy := PackedVector2Array([
+					Vector2(zc - 0.150, 0.058), Vector2(zc - 0.166, 0.084),
+					Vector2(zc - 0.168, 0.118), Vector2(zc - 0.154, 0.144),
+					Vector2(zc - 0.132, 0.155), Vector2(zc - 0.084, 0.158),
+					Vector2(zc - 0.078, 0.143), Vector2(zc - 0.062, 0.143),
+					Vector2(zc - 0.056, 0.158), Vector2(zc + 0.056, 0.158),
+					Vector2(zc + 0.062, 0.143), Vector2(zc + 0.078, 0.143),
+					Vector2(zc + 0.084, 0.158), Vector2(zc + 0.132, 0.155),
+					Vector2(zc + 0.154, 0.144), Vector2(zc + 0.168, 0.118),
+					Vector2(zc + 0.166, 0.084), Vector2(zc + 0.150, 0.058),
+				])
+				var prof_cols := PackedColorArray([
+					tire_main, tire_sheen, tire_main, tire_sheen, tire_main,
+					tire_groove, tire_groove, tire_groove, tire_main,
+					tire_groove, tire_groove, tire_groove,
+					tire_main, tire_sheen, tire_main, tire_sheen, tire_main,
+				])
+				_append_extruded_tire_x(b, -0.49, 0.49, prof_zy, prof_cols, tire_main, Color("4A5058"))
+				for t_i: int in 14:
+					var tx: float = -0.45 + float(t_i) * 0.069
+					b.add_box(Transform3D(Basis(Vector3.UP, 0.34), Vector3(tx, 0.1565, zc - 0.112)), Vector3(0.010, 0.003, 0.050), tire_groove)
+					b.add_box(Transform3D(Basis(Vector3.UP, -0.34), Vector3(tx, 0.1565, zc + 0.112)), Vector3(0.010, 0.003, 0.050), tire_groove)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1645, zc)), 0.036, 0.042, 0.010, Color("1A1C1F"), 18)
+				b.add_cylinder(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1665, zc)), 0.019, 0.019, 0.010, Color("0A0B0D"), 14)
+			)
+
+	_s2_tire_root.add_child(mi)
+	_s2_tire_variants[kind] = mi
+	return mi
+
+
+func _select_s2_tire_kind(kind: String) -> void:
+	_active_tire_kind = kind
+	var active_mi: MeshInstance3D = _ensure_s2_variant(kind)
+	for k: String in _s2_tire_variants.keys():
+		var m: MeshInstance3D = _s2_tire_variants[k] as MeshInstance3D
+		if m != null:
+			m.visible = (m == active_mi)
+	var z_sc: float = 1.0
+	match kind:
+		"bike": z_sc = 0.50
+		"moto": z_sc = 0.80
+		"truck": z_sc = 1.00
+	if _s2_green_zone_mesh != null:
+		_s2_green_zone_mesh.scale.z = z_sc
+	if _s2_gold_zone_mesh != null:
+		_s2_gold_zone_mesh.scale.z = z_sc
+
+
+func setup_stage2(green_half_norm: float, gold_half_norm: float, vehicle_id: String = "V04") -> void:
 	set_active_stage_3d(2)
+	_select_s2_tire_kind(tire_kind_for_vehicle(vehicle_id))
 	_s2_green_half = green_half_norm
 	_s2_gold_half = gold_half_norm
 	_s2_cursor_norm = 0.08
@@ -617,49 +1176,18 @@ func _build_stage3_rig() -> void:
 	_s3_tire_deform_pivot.name = "TireDeformPivot3D"
 	_s3_wheel_root.add_child(_s3_tire_deform_pivot)
 
-	var tire_only := MeshInstance3D.new()
-	tire_only.name = "DeformableTireMesh3D"
-	tire_only.mesh = MeshFactory.get_or_build("wb_s3_deform_tire_v2", func(b: MeshFactory.MeshBuilder) -> void:
-		var rot_x := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.25, 0.0))
-		b.add_torus(rot_x, 0.135, 0.255, Palette.RUBBER_DARK)
-		b.add_torus(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.25, 0.022)), 0.148, 0.228, Palette.RUBBER_HIGHLIGHT)
-		for lug_i: int in 18:
-			var ang: float = TAU * float(lug_i) / 18.0
-			var p := Vector3(cos(ang) * 0.246, 0.25 + sin(ang) * 0.246, 0.0)
-			var lug_xf := Transform3D(Basis(Vector3.BACK, ang), p)
-			b.add_rounded_slab(lug_xf, Vector3(0.024, 0.032, 0.105), 0.008, Palette.RUBBER_DARK)
-	)
-	tire_only.material_override = Palette.mat_matte()
-	_s3_tire_deform_pivot.add_child(tire_only)
-
 	# Pivot Velg Logam Kaku (ikut naik-turun bersama pusat ban, tetapi TIDAK ikut gepeng!)
 	_s3_rim_rigid_pivot = Node3D.new()
 	_s3_rim_rigid_pivot.name = "RigidRimPivot3D"
 	_s3_rim_rigid_pivot.position = Vector3(0.0, 0.25, 0.0)
 	_s3_wheel_root.add_child(_s3_rim_rigid_pivot)
 
-	var rim_only := MeshInstance3D.new()
-	rim_only.name = "RigidRimMesh3D"
-	rim_only.mesh = MeshFactory.get_or_build("wb_s3_rigid_rim_v2", func(b: MeshFactory.MeshBuilder) -> void:
-		var rot_x := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
-		b.add_cylinder(rot_x, 0.150, 0.150, 0.10, Color("CFC7BA"), 16)
-		b.add_cylinder(rot_x, 0.126, 0.126, 0.106, Color("8C857C"), 14)
-		for sp_i: int in 5:
-			var sa: float = TAU * float(sp_i) / 5.0
-			var sp_xf := Transform3D(Basis(Vector3.BACK, sa), Vector3(cos(sa) * 0.07, sin(sa) * 0.07, 0.052))
-			b.add_rounded_slab(sp_xf, Vector3(0.024, 0.11, 0.018), 0.005, Color("C2BAAF"))
-		b.add_cylinder(rot_x, 0.042, 0.042, 0.118, Palette.DARK_BROWN, 10)
-		b.add_cylinder(rot_x, 0.024, 0.024, 0.124, Palette.ACCENT_GOLD, 10)
-		# Pentil ban kuningan + kepala pengunci selang angin di sisi kanan velg
-		b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -PI * 0.35), Vector3(0.115, -0.045, 0.05)), 0.014, 0.014, 0.055, Palette.ACCENT_GOLD, 8)
-		b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.135, -0.058, 0.05)), Vector3(0.022, 0.022, 0.022), Palette.GOLD_CRUST)
-	)
-	rim_only.material_override = Palette.mat_metal()
-	_s3_rim_rigid_pivot.add_child(rim_only)
-
 	_s3_valve_anchor = Node3D.new()
 	_s3_valve_anchor.position = Vector3(0.135, -0.058, 0.05)
 	_s3_rim_rigid_pivot.add_child(_s3_valve_anchor)
+
+	_ensure_s3_variant("car")
+	_select_s3_tire_kind("car")
 
 	# 2. Selang Kompresor Oranye 3D (10 segmen silinder sambung-menyambung dalam 1 MultiMesh = 1 draw call!)
 	var hose_seg_mesh: ArrayMesh = MeshFactory.get_or_build("wb_s3_hose_seg", func(b: MeshFactory.MeshBuilder) -> void:
@@ -786,8 +1314,159 @@ func _build_stage3_rig() -> void:
 	_stage3_group.add_child(_s3_smoke_mm_inst)
 
 
-func setup_stage3(ideal_ratio: float) -> void:
+func _ensure_s3_variant(kind: String) -> void:
+	if _s3_tire_variants.has(kind) and _s3_rim_variants.has(kind):
+		return
+	var tire_main := Color("2A2E33")
+	var tire_sheen := Color("3A4048")
+	var tire_groove := Color("181B1F")
+	var rot_x_tire := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.25, 0.0))
+	var rot_x := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
+
+	var tire_mi := MeshInstance3D.new()
+	tire_mi.name = "DeformableTire_" + kind
+	tire_mi.material_override = Palette.mat_matte()
+	tire_mi.visible = false
+
+	var rim_mi := MeshInstance3D.new()
+	rim_mi.name = "RigidRim_" + kind
+	rim_mi.material_override = Palette.mat_metal()
+	rim_mi.visible = false
+
+	match kind:
+		"bike":
+			tire_mi.mesh = MeshFactory.get_or_build("wb_s3_tire_bike_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				_append_bike_tire_lathe(b, rot_x_tire, 0.214, 0.262, 0.028, 36, tire_main, Color("C4A373"), tire_groove)
+			)
+			rim_mi.mesh = MeshFactory.get_or_build("wb_s3_rim_bike_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				_append_alloy_rim_lathe(b, rot_x, 0.200, 0.218, 0.024, 36, Color("E3E8EE"), Color("9AA3AC"))
+				# 16 jari-jari kawat krom halus khas roda sepeda onthel!
+				for sp_i: int in 16:
+					var sa: float = TAU * float(sp_i) / 16.0
+					var p := Vector3(cos(sa) * 0.112, sin(sa) * 0.112, 0.0)
+					b.add_cylinder(Transform3D(Basis(Vector3.BACK, sa - PI * 0.5), p), 0.0032, 0.0032, 0.184, Color("E3E8EE"), 6)
+				b.add_cylinder(rot_x, 0.028, 0.028, 0.036, Color("848D96"), 20)
+				b.add_cylinder(rot_x, 0.015, 0.015, 0.044, Color("4A525B"), 14)
+				# Pentil tipis sepeda pada bibir velg dalam
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -PI * 0.38), Vector3(0.182, -0.073, 0.016)), 0.006, 0.006, 0.048, Palette.ACCENT_GOLD, 8)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.160, -0.064, 0.025)), Vector3(0.015, 0.015, 0.015), Palette.GOLD_CRUST)
+			)
+		"moto":
+			tire_mi.mesh = MeshFactory.get_or_build("wb_s3_tire_moto_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				_append_motorcycle_tire_lathe(b, rot_x_tire, 0.168, 0.258, 0.044, 36, tire_main, tire_sheen, tire_groove)
+				for sipe_i: int in 20:
+					var ang: float = TAU * float(sipe_i) / 20.0
+					var p_top := Vector3(cos(ang) * 0.252, 0.25 + sin(ang) * 0.252, 0.0)
+					b.add_box(Transform3D(Basis(Vector3.BACK, ang) * Basis(Vector3.RIGHT, 0.36), p_top), Vector3(0.002, 0.005, 0.036), tire_groove)
+			)
+			rim_mi.mesh = MeshFactory.get_or_build("wb_s3_rim_moto_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				var dark_rim := Color("2E343B")
+				var rim_lip := Color("DCE2E8")
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, -0.010)), 0.104, 0.104, 0.014, Color("9AA3AC"), 32)
+				_append_alloy_rim_lathe(b, rot_x, 0.152, 0.174, 0.040, 36, rim_lip, dark_rim)
+				# 6 palang sport motor hitam ramping dengan aksen perak
+				for sp_i: int in 6:
+					var sa: float = TAU * float(sp_i) / 6.0 + 0.26
+					var sp_b := Basis(Vector3.BACK, sa)
+					b.add_rounded_slab(Transform3D(sp_b, Vector3(cos(sa) * 0.098, sin(sa) * 0.098, 0.024)), Vector3(0.114, 0.018, 0.012), 0.005, dark_rim)
+					b.add_rounded_slab(Transform3D(sp_b, Vector3(cos(sa) * 0.102, sin(sa) * 0.102, 0.031)), Vector3(0.096, 0.007, 0.004), 0.002, rim_lip)
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.022)), 0.046, 0.048, 0.022, dark_rim, 22)
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.032)), 0.020, 0.022, 0.012, Color("D94B3D"), 18)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.140, -0.056, 0.028)), Vector3(0.013, 0.013, 0.014), Color("2A2E33"))
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -PI * 0.36), Vector3(0.144, -0.058, 0.036)), 0.009, 0.009, 0.036, Palette.ACCENT_GOLD, 10)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.148, -0.060, 0.040)), Vector3(0.017, 0.017, 0.017), Palette.GOLD_CRUST)
+			)
+		"truck":
+			tire_mi.mesh = MeshFactory.get_or_build("wb_s3_tire_truck_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				_append_truck_tire_lathe(b, rot_x_tire, 0.128, 0.266, 0.095, 36, Color("24272B"), Color("343940"), Color("15171A"))
+				for sipe_i: int in 20:
+					var ang: float = TAU * float(sipe_i) / 20.0
+					var p_top := Vector3(cos(ang) * 0.2645, 0.25 + sin(ang) * 0.2645, 0.0)
+					b.add_box(Transform3D(Basis(Vector3.BACK, ang), p_top), Vector3(0.004, 0.010, 0.098), Color("15171A"))
+			)
+			rim_mi.mesh = MeshFactory.get_or_build("wb_s3_rim_truck_v1", func(b: MeshFactory.MeshBuilder) -> void:
+				var steel_disc := Color("6E7884")
+				var steel_lip := Color("9AA4B0")
+				var hub_dark := Color("30353C")
+				_append_alloy_rim_lathe(b, rot_x, 0.106, 0.136, 0.072, 36, steel_lip, Color("4D555E"))
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.036)), 0.122, 0.124, 0.022, steel_disc, 32)
+				# 6 lubang ventilasi gelap khas velg kaleng truk engkel
+				for hi: int in 6:
+					var ha: float = TAU * float(hi) / 6.0 + 0.52
+					b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(cos(ha) * 0.092, sin(ha) * 0.092, 0.048)), 0.015, 0.016, 0.006, Color("1A1D21"), 12)
+				# Tromol as truk besar menonjol + 6 baut baja
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.056)), 0.046, 0.052, 0.034, hub_dark, 20)
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.074)), 0.034, 0.038, 0.008, steel_lip, 18)
+				for ln_i: int in 6:
+					var la: float = TAU * float(ln_i) / 6.0
+					b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(cos(la) * 0.062, sin(la) * 0.062, 0.052)), 0.0075, 0.0075, 0.014, Color("D0D6DC"), 6)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.110, -0.048, 0.048)), Vector3(0.015, 0.015, 0.016), Color("24272B"))
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -PI * 0.36), Vector3(0.114, -0.050, 0.058)), 0.010, 0.010, 0.038, Palette.ACCENT_GOLD, 10)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.118, -0.052, 0.064)), Vector3(0.018, 0.018, 0.018), Palette.GOLD_CRUST)
+			)
+		_:
+			tire_mi.mesh = MeshFactory.get_or_build("wb_s3_deform_tire_v3", func(b: MeshFactory.MeshBuilder) -> void:
+				_append_realistic_tire_lathe(b, rot_x_tire, 0.148, 0.260, 0.068, 36, tire_main, tire_sheen, tire_groove)
+				for sipe_i: int in 24:
+					var ang: float = TAU * float(sipe_i) / 24.0
+					var p_top := Vector3(cos(ang) * 0.2585, 0.25 + sin(ang) * 0.2585, 0.0)
+					b.add_box(Transform3D(Basis(Vector3.BACK, ang) * Basis(Vector3.RIGHT, 0.14), p_top), Vector3(0.003, 0.007, 0.068), tire_groove)
+			)
+			rim_mi.mesh = MeshFactory.get_or_build("wb_s3_rigid_rim_v4", func(b: MeshFactory.MeshBuilder) -> void:
+				var rim_lip := Color("DCE2E8")
+				var rim_spoke := Color("C2CAD3")
+				var rim_barrel := Color("636B74")
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, -0.012)), 0.132, 0.132, 0.020, Color("848D96"), 32)
+				_append_alloy_rim_lathe(b, rot_x, 0.128, 0.156, 0.058, 36, rim_lip, rim_barrel)
+				for sp_i: int in 5:
+					var sa: float = TAU * float(sp_i) / 5.0 + 0.30
+					var sp_b := Basis(Vector3.BACK, sa)
+					b.add_rounded_slab(Transform3D(sp_b, Vector3(cos(sa) * 0.088, sin(sa) * 0.088, 0.042)), Vector3(0.098, 0.028, 0.016), 0.006, rim_spoke)
+					b.add_rounded_slab(Transform3D(sp_b, Vector3(cos(sa) * 0.090, sin(sa) * 0.090, 0.050)), Vector3(0.082, 0.011, 0.006), 0.002, rim_lip)
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.036)), 0.058, 0.064, 0.028, Color("9AA3AC"), 24)
+				for ln_i: int in 5:
+					var la: float = TAU * float(ln_i) / 5.0 + 0.30 + PI * 0.2
+					b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(cos(la) * 0.042, sin(la) * 0.042, 0.052)), 0.0075, 0.0075, 0.012, Color("E3E8EE"), 6)
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.048)), 0.024, 0.026, 0.018, Color("2D333B"), 18)
+				b.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, 0.056)), 0.015, 0.016, 0.008, Palette.ACCENT_GOLD, 18)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.123, -0.050, 0.036)), Vector3(0.016, 0.016, 0.018), Color("2A2E33"))
+				b.add_cylinder(Transform3D(Basis(Vector3.FORWARD, -PI * 0.36), Vector3(0.126, -0.053, 0.046)), 0.011, 0.011, 0.044, Palette.ACCENT_GOLD, 10)
+				b.add_sphere(Transform3D(Basis.IDENTITY, Vector3(0.135, -0.058, 0.05)), Vector3(0.019, 0.019, 0.019), Palette.GOLD_CRUST)
+			)
+
+	_s3_tire_deform_pivot.add_child(tire_mi)
+	_s3_rim_rigid_pivot.add_child(rim_mi)
+	_s3_tire_variants[kind] = tire_mi
+	_s3_rim_variants[kind] = rim_mi
+
+
+func _select_s3_tire_kind(kind: String) -> void:
+	_active_tire_kind = kind
+	_ensure_s3_variant(kind)
+	for k: String in _s3_tire_variants.keys():
+		var t_mi: MeshInstance3D = _s3_tire_variants[k] as MeshInstance3D
+		if t_mi != null:
+			t_mi.visible = (k == kind)
+	for k: String in _s3_rim_variants.keys():
+		var r_mi: MeshInstance3D = _s3_rim_variants[k] as MeshInstance3D
+		if r_mi != null:
+			r_mi.visible = (k == kind)
+	if _s3_valve_anchor != null:
+		match kind:
+			"bike":
+				_s3_valve_anchor.position = Vector3(0.160, -0.064, 0.025)
+			"moto":
+				_s3_valve_anchor.position = Vector3(0.148, -0.060, 0.040)
+			"truck":
+				_s3_valve_anchor.position = Vector3(0.118, -0.052, 0.064)
+			_:
+				_s3_valve_anchor.position = Vector3(0.135, -0.058, 0.050)
+	_s3_last_hose_end = Vector3(INF, INF, INF)
+
+
+func setup_stage3(ideal_ratio: float, vehicle_id: String = "V04") -> void:
 	set_active_stage_3d(3)
+	_select_s3_tire_kind(tire_kind_for_vehicle(vehicle_id))
 	_s3_ideal_ratio = clampf(ideal_ratio, 0.3, 0.9)
 	_s3_psi_ratio = 0.0
 	_s3_is_pumping = false

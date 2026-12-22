@@ -308,12 +308,12 @@ func _begin_work_on_slot1() -> void:
 		v.is_working_stage = 2
 		workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PATCH, v.vehicle_id)
 		ui.set_active_stage(2)
-		ui.stage_2.setup(float(v.config["bar_speed"]), GameManager.get_bar_speed_multiplier())
+		ui.stage_2.setup(float(v.config["bar_speed"]), GameManager.get_bar_speed_multiplier(), v.vehicle_id)
 	else:
 		v.is_working_stage = 1
 		workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.BOLTS, v.vehicle_id)
 		ui.set_active_stage(1)
-		ui.stage_1.setup(int(v.config["bolts"]))
+		ui.stage_1.setup(int(v.config["bolts"]), v.vehicle_id)
 
 
 func _compact_queue_and_advance(force_resume_slot1: bool = false) -> void:
@@ -453,7 +453,7 @@ func _on_stage1_completed() -> void:
 	v.is_working_stage = 2
 	workshop.set_mechanic_stage(WorkshopScene3D.MechanicStage.PATCH, v.vehicle_id)
 	ui.set_active_stage(2)
-	ui.stage_2.setup(float(v.config["bar_speed"]), GameManager.get_bar_speed_multiplier())
+	ui.stage_2.setup(float(v.config["bar_speed"]), GameManager.get_bar_speed_multiplier(), v.vehicle_id)
 
 
 func _on_stage1_bolt_unscrewed(_bolt_idx: int, _remaining: int) -> void:

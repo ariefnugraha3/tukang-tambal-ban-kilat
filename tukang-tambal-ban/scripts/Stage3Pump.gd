@@ -74,7 +74,7 @@ func setup(vehicle_id: String, start_perfect_bonus: bool) -> void:
 
 	var max_psi: float = GameManager.MAX_PUMP_PSI if GameManager != null else 50.0
 	if workbench_3d != null:
-		workbench_3d.setup_stage3(((zone_min_psi + zone_max_psi) * 0.5) / max_psi)
+		workbench_3d.setup_stage3(((zone_min_psi + zone_max_psi) * 0.5) / max_psi, vehicle_id)
 		workbench_3d.update_stage3_state(current_psi / max_psi, false, false)
 
 	visible = true

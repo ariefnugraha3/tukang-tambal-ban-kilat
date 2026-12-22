@@ -61,7 +61,7 @@ func _build_ui_pool() -> void:
 		_bolt_angles[i] = 0.0
 
 
-func setup(bolt_count: int) -> void:
+func setup(bolt_count: int, vehicle_id: String = "V04") -> void:
 	_total_bolts = clampi(bolt_count, 2, MAX_BOLTS)
 	_next_bolt_idx = 0
 	_lock_timer = 0.0
@@ -80,7 +80,7 @@ func setup(bolt_count: int) -> void:
 			btn.disabled = true
 
 	if workbench_3d != null:
-		workbench_3d.setup_stage1(_total_bolts)
+		workbench_3d.setup_stage1(_total_bolts, vehicle_id)
 
 	visible = true
 	set_process(false)

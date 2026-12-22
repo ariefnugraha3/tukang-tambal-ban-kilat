@@ -310,7 +310,7 @@ class MeshBuilder:
 	func add_lathe(xform: Transform3D, profile: PackedVector2Array, seg_colors: PackedColorArray, segments: int = 12) -> void:
 		if profile.size() < 2:
 			return
-		var segs: int = clampi(segments, 3, 32)
+		var segs: int = clampi(segments, 3, 48)
 		var n_basis: Basis = xform.basis.inverse().transposed()
 		var pts_count: int = profile.size()
 
